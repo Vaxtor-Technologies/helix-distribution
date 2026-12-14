@@ -1,0 +1,8 @@
+{
+  "baseline": 3,
+  "files": [
+    "001-helix-capacity-identity-scope.json",
+    "002-tenant-retention-permissions.json",
+    "003-adopt-initial-vaxtor-identity.json"
+  ]
+}

@@ -1,0 +1,64 @@
+{
+  "NatsStreamManagement": {
+    "DeleteConsumersOnReconciliation": false,
+    "SystemStreams": ["audit"],
+    "Streams": [
+      {
+        "Name": "identity",
+        "Subjects": [
+          "identity.tenant.onboarded.v1",
+          "identity.user.updated.v1"
+        ],
+        "MaxAgeMinutes": 10080,
+        "Retention": "Limits",
+        "MaxMessageSizeMegabytes": 1,
+        "Storage": "File",
+        "Discard": "Old",
+        "DuplicateWindowSeconds": 120,
+        "MaxBytes": -1,
+        "MaxMsgs": -1
+      },
+      {
+        "Name": "email",
+        "Subjects": [
+          "email.request.v1"
+        ],
+        "MaxAgeMinutes": 1440,
+        "Retention": "Workqueue",
+        "MaxMessageSizeMegabytes": 1,
+        "Storage": "File",
+        "Discard": "New",
+        "DuplicateWindowSeconds": 600,
+        "MaxBytes": 2147483648,
+        "MaxMsgs": 100000
+      },
+      {
+        "Name": "helix-platform-recognitions",
+        "Subjects": ["platform.plate-recognitions.accepted.v1", "platform.plate-recognitions.corrected.v1"],
+        "MaxAgeMinutes": 10080,
+        "Retention": "Limits",
+        "MaxMessageSizeMegabytes": 2,
+        "Storage": "File",
+        "Discard": "Old",
+        "DuplicateWindowSeconds": 120,
+        "MaxBytes": -1,
+        "MaxMsgs": -1
+      },
+      {
+        "Name": "helix-platform-topology",
+        "Subjects": [
+          "platform.resources.changed.v1",
+          "platform.resources.deleted.v1"
+        ],
+        "MaxAgeMinutes": 10080,
+        "Retention": "Limits",
+        "MaxMessageSizeMegabytes": 1,
+        "Storage": "File",
+        "Discard": "Old",
+        "DuplicateWindowSeconds": 120,
+        "MaxBytes": -1,
+        "MaxMsgs": -1
+      }
+    ]
+  }
+}

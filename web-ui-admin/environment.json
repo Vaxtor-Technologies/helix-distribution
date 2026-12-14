@@ -1,0 +1,14 @@
+{
+  "apiUrl": "${API_URL}",
+  "regionalApiUrl": "${API_URL}",
+  "authUrl": "${AUTH_URL}",
+  "regionalAuthUrl": "${AUTH_URL}",
+  "clientId": "${CLIENT_ID}",
+  "apiToken": "",
+  "region": "local",
+  "scope": "openid offline_access profile helix.identity",
+  "showDebugInformation": false,
+  "sessionChecksEnabled": false,
+  "requireHttps": true,
+  "silentRefreshShowIFrame": false
+}

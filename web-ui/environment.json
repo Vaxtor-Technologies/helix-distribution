@@ -1,0 +1,19 @@
+{
+  "apiUrl": "${API_URL}",
+  "regionalApiUrl": "${REGIONAL_API_URL}",
+  "authUrl": "${AUTH_URL}",
+  "regionalAuthUrl": "${REGIONAL_AUTH_URL}",
+  "clientId": "${CLIENT_ID}",
+  "apiToken": "${API_TOKEN}",
+  "region": "${REGION}",
+  "showState": "false",
+  "demoWpUrl": "https://${BASE_HOST}/wp",
+  "regionalDemoWpUrl": "https://${REGIONAL_BASE_HOST}/wp",
+  "scope": "openid offline_access profile roles helix.identity helix.platform",
+  "showDebugInformation": false,
+  "sessionChecksEnabled": false,
+  "requireHttps": true,
+  "silentRefreshShowIFrame": false,
+  "subdomains": "${SUBDOMAINS}",
+  "supportedEngines": "${SUPPORTED_OCR_REGIONS}"
+}

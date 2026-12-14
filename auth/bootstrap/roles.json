@@ -1,0 +1,62 @@
+{
+  "version": "1.0",
+  "items": [
+    {
+      "id": "425c9e82-3a02-4569-a1f8-2220a1377f91",
+      "name": "GlobalAdministrator",
+      "claims": [
+        { "type": "permission", "value": "identity.tenants.manage" },
+        { "type": "permission", "value": "identity.users.manage" },
+        { "type": "permission", "value": "identity.roles.manage" },
+        { "type": "permission", "value": "identity.applications.manage" },
+        { "type": "permission", "value": "identity.applications.provision" },
+        { "type": "permission", "value": "identity.audit.read" }
+      ]
+    },
+    {
+      "id": "86727579-318a-4b75-93e4-fef684aa8b3b",
+      "name": "TenantAdministrator",
+      "claims": [
+        { "type": "permission", "value": "identity.users.manage" },
+        { "type": "permission", "value": "identity.roles.manage" },
+        { "type": "permission", "value": "identity.applications.manage" },
+        { "type": "permission", "value": "identity.applications.provision" },
+        { "type": "permission", "value": "identity.audit.read" },
+        { "type": "permission", "value": "platform.retention.read" },
+        { "type": "permission", "value": "platform.retention.manage" }
+      ]
+    },
+    {
+      "id": "e7098851-0285-4b43-a39c-7f3abcc2f95e",
+      "name": "PlatformReader",
+      "claims": [
+        { "type": "permission", "value": "platform.topology.read" },
+        { "type": "permission", "value": "platform.licensing.read" },
+        { "type": "permission", "value": "platform.recognitions.read" },
+        { "type": "permission", "value": "platform.recognitions.plate.read" },
+        { "type": "permission", "value": "platform.recognitions.technical.read" },
+        { "type": "permission", "value": "platform.recognitions.export" },
+        { "type": "permission", "value": "platform.media.original.read" },
+        { "type": "permission", "value": "platform.media.anonymized.read" },
+        { "type": "permission", "value": "platform.media.export" }
+      ]
+    },
+    {
+      "id": "84f0888e-f284-4ea4-841d-2270d87e60f0",
+      "name": "PlatformWriter",
+      "claims": [
+        { "type": "permission", "value": "platform.topology.manage" },
+        { "type": "permission", "value": "platform.cameras.credentials.manage" },
+        { "type": "permission", "value": "platform.references.manage" },
+        { "type": "permission", "value": "platform.licensing.manage" },
+        { "type": "permission", "value": "platform.recognitions.correct" }
+      ]
+    },
+    {
+      "id": "72b3dbfa-028a-4ee4-9352-c03ca5236652",
+      "name": "TenantMember",
+      "_comment": "Base tenant membership without permission claims. Auth's AddUser operation assigns this role automatically and requires it to exist. Catalog memberships declare exactly the roles to grant.",
+      "claims": []
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "version": "1.0",
+  "items": [
+    {
+      "id": "949893d2-671a-4ea2-9745-1f3775be2bba",
+      "tenantId": null,
+      "applicationType": "InternalApplication",
+      "clientId": "949893d2-671a-4ea2-9745-1f3775be2bba",
+      "displayName": "Helix Web UI",
+      "consentType": "implicit",
+      "requirements": [ 
+        "ft:pkce" 
+      ],
+      "permissions": [
+        "ept:authorization", 
+        "ept:token", 
+        "ept:end_session", 
+        "ept:revocation",
+        "gt:authorization_code",
+        "gt:refresh_token", 
+        "rst:code",
+        "scp:openid", 
+        "scp:profile", 
+        "scp:roles",
+        "scp:helix.identity", 
+        "scp:helix.platform"
+      ],
+      "redirectUris": [
+        "http://localhost:4201",
+        "https://oauth.pstmn.io/v1/callback" 
+      ],
+      "postLogoutRedirectUris": [
+        "http://localhost:4201"
+      ],
+      "createdAt": "2026-10-19T00:00:00Z"
+    },
+    {
+      "id": "7d7864be-5775-49f4-9a20-0829935c52ac",
+      "tenantId": null,
+      "applicationType": "InternalApplication",
+      "clientId": "7d7864be-5775-49f4-9a20-0829935c52ac",
+      "displayName": "Helix Admin Web UI",
+      "consentType": "implicit",
+      "requirements": ["ft:pkce"],
+      "permissions": [
+        "ept:authorization", "ept:token", "ept:end_session", "ept:revocation",
+        "gt:authorization_code", "gt:refresh_token", "rst:code",
+        "scp:openid", "scp:profile", "scp:helix.identity"
+      ],
+      "redirectUris": ["http://localhost:4202"],
+      "postLogoutRedirectUris": ["http://localhost:4202"],
+      "createdAt": "2026-11-23T00:00:00Z"
+    },
+    {
+      "id": "5406706d-c100-4b4f-9797-4000a554dea5",
+      "tenantId": null,
+      "applicationType": "InternalApplication",
+      "clientId": "5406706d-c100-4b4f-9797-4000a554dea5",
+      "displayName": "HelixCapacity",
+      "consentType": "implicit",
+      "requirements": ["ft:pkce"],
+      "permissions": ["ept:authorization", "ept:token", "gt:authorization_code", "rst:code", "scp:openid", "scp:helix.platform", "scp:helix.identity"],
+      "redirectUris": ["http://127.0.0.1:17832/oauth/callback"],
+      "createdAt": "2026-11-26T00:00:00Z"
+    }
+  ]
+}

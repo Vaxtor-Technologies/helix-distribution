@@ -1,0 +1,484 @@
+# Isolated development VM: Platform requires Auth; full operational acceptance remains pending.
+name: helix-core
+x-postgres-client: &postgres-client
+  # El nombre del certificado siempre apunta a la IP privada de esta VM.
+  extra_hosts:
+    - "${POSTGRES_HOST:?Configurar POSTGRES_HOST}:${HELIX_BIND_ADDRESS:?Configurar la IP privada de la VM}"
+  volumes:
+    - &postgres-ca
+      type: bind
+      source: ${HELIX_POSTGRES_CA_PATH:-./certs/helix-core-root-ca.crt}
+      target: /etc/helix/postgresql/helix-core-root-ca.crt
+      read_only: true
+      bind:
+        create_host_path: false
+x-otel-environment: &otel-environment
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_RESOURCE_ATTRIBUTES: service.namespace=helix-core,deployment.environment.name=vm
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"
+x-auth-environment: &auth-environment
+  <<: *otel-environment
+  SSL_CERT_FILE: /etc/helix/postgresql/helix-core-root-ca.crt
+  DOTNET_ENVIRONMENT: Production
+  Database__Provider: PostgreSql
+x-web-trust: &web-trust
+  type: bind
+  source: ${HELIX_CADDY_STATE_DIR:-/var/lib/helix/caddy}/public
+  target: /etc/helix/web-trust
+  read_only: true
+  bind:
+    create_host_path: false
+x-api-startup: &api-startup
+  # The Debian ASP.NET runtime includes Bash; the probe does not need curl or public HTTPS.
+  test:
+    - CMD
+    - bash
+    - -ec
+    - >-
+      exec 3<>/dev/tcp/127.0.0.1/8080;
+      printf 'GET /startup HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3;
+      head -n 1 <&3 | grep -q '^HTTP/1\.1 200 '
+  interval: 2s
+  timeout: 2s
+  start_period: 60s
+  retries: 30
+
+services:
+  web-ui:
+    image: ${HELIX_WEB_UI_IMAGE:?Configurar HELIX_WEB_UI_IMAGE}
+    environment:
+      HELIX_UI_CONFIG_TEMPLATE: /etc/helix/web-ui/environment.json
+      API_URL: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/platform
+      REGIONAL_API_URL: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/platform
+      AUTH_URL: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      REGIONAL_AUTH_URL: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      CLIENT_ID: ${HELIX_WEB_UI_CLIENT_ID:?Configurar HELIX_WEB_UI_CLIENT_ID}
+      API_TOKEN: ""
+      REGION: local
+      BASE_HOST: ${HELIX_PUBLIC_HOST:-helix-core.vaxtor.com}
+      REGIONAL_BASE_HOST: ${HELIX_PUBLIC_HOST:-helix-core.vaxtor.com}
+      SUBDOMAINS: ""
+      SUPPORTED_OCR_REGIONS: apac,central-asia,europe,middle-east,north-america,oceania
+    volumes:
+      - type: bind
+        source: ./web-ui/environment.json
+        target: /etc/helix/web-ui/environment.json
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [helix]
+    restart: unless-stopped
+
+  web-ui-admin:
+    image: ${HELIX_WEB_UI_ADMIN_IMAGE:?Configure HELIX_WEB_UI_ADMIN_IMAGE}
+    environment:
+      HELIX_UI_CONFIG_TEMPLATE: /etc/helix/web-ui-admin/environment.json
+      API_URL: ${HELIX_PUBLIC_BASE_URL:?Configure HELIX_PUBLIC_BASE_URL}/platform
+      AUTH_URL: ${HELIX_PUBLIC_BASE_URL:?Configure HELIX_PUBLIC_BASE_URL}/identity
+      CLIENT_ID: ${HELIX_WEB_UI_ADMIN_CLIENT_ID:?Configure HELIX_WEB_UI_ADMIN_CLIENT_ID}
+    volumes:
+      - type: bind
+        source: ./web-ui-admin/environment.json
+        target: /etc/helix/web-ui-admin/environment.json
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [helix]
+    restart: unless-stopped
+
+  nats:
+    image: nats:2.12-alpine
+    command: ["--user", "nats", "--pass", "${NATS_PASSWORD:?Configurar NATS_PASSWORD en .env}", "-js", "-sd", "/data", "--http_port", "8222"]
+    volumes:
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8222/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [helix]
+    restart: unless-stopped
+
+  nats-stream-manager:
+    image: ${HELIX_NATS_STREAM_MANAGER_IMAGE:?Configurar HELIX_NATS_STREAM_MANAGER_IMAGE}
+    environment:
+      <<: *otel-environment
+      DOTNET_ENVIRONMENT: Production
+      Nats__Url: nats://nats:${NATS_PASSWORD:?Configurar NATS_PASSWORD}@nats:4222
+      Inventory__Path: /etc/nats-stream-manager/inventory.json
+    volumes:
+      - type: bind
+        source: ${HELIX_NATS_INVENTORY_PATH:-./nats/inventory.json}
+        target: /etc/nats-stream-manager/inventory.json
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      otel-collector:
+        condition: service_started
+      nats:
+        condition: service_healthy
+    networks: [helix]
+    restart: "no"
+
+  auth-db-seeder:
+    <<: *postgres-client
+    image: ${HELIX_AUTH_DB_SEEDER_IMAGE:?Configure HELIX_AUTH_DB_SEEDER_IMAGE}
+    # Bypass shell entrypoints in existing images to preserve GUID-keyed credentials.
+    entrypoint: ["dotnet", "Vaxtor.Auth.DatabaseSeeder.dll"]
+    environment:
+      <<: *auth-environment
+      SeedData__SeedDataRoot: /etc/helix/auth
+      SeedData__Profile: seed-data
+      SeedCredentials__Users__b4c65636-e79b-4bcb-8a21-d212198480bb__Password: ${HELIX_AUTH_ADMIN_PASSWORD:-}
+      SeedCredentials__Users__fc312ab4-9bbc-4b10-a69b-eb33e7629181__Password: ${HELIX_AUTH_VAXTOR_USER_PASSWORD:-}
+      ConnectionStrings__Database: Host=${POSTGRES_HOST:?Configurar POSTGRES_HOST};Port=${POSTGRES_PORT:-5432};Username=helix_migrator;Password=${POSTGRES_MIGRATOR_PASSWORD:?Configurar POSTGRES_MIGRATOR_PASSWORD};Database=identity;SSL Mode=VerifyFull;Root Certificate=/etc/helix/postgresql/helix-core-root-ca.crt
+    volumes:
+      - *postgres-ca
+      - type: bind
+        source: ./auth/database-seeder/appsettings.Production.json
+        target: /app/appsettings.Production.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HELIX_AUTH_SEED_DATA_PATH:-./auth/seed-data}
+        target: /etc/helix/auth/seed-data
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      otel-collector:
+        condition: service_started
+    networks: [helix]
+    restart: "no"
+
+  auth-outbox-worker:
+    <<: *postgres-client
+    image: ${HELIX_AUTH_OUTBOX_WORKER_IMAGE:?Configure HELIX_AUTH_OUTBOX_WORKER_IMAGE}
+    environment:
+      <<: *auth-environment
+      ConnectionStrings__Database: &identity-database-connection Host=${POSTGRES_HOST:?Configurar POSTGRES_HOST};Port=${POSTGRES_PORT:-5432};Username=helix_app;Password=${POSTGRES_APP_PASSWORD:?Configurar POSTGRES_APP_PASSWORD};Database=identity;SSL Mode=VerifyFull;Root Certificate=/etc/helix/postgresql/helix-core-root-ca.crt
+      Nats__Url: nats://nats:${NATS_PASSWORD:?Configurar NATS_PASSWORD}@nats:4222
+    volumes:
+      - *postgres-ca
+    depends_on:
+      otel-collector:
+        condition: service_started
+      auth-db-seeder:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+      nats-stream-manager:
+        condition: service_completed_successfully
+    networks: [helix]
+    restart: unless-stopped
+
+  auth-api:
+    <<: *postgres-client
+    image: ${HELIX_AUTH_API_IMAGE:?Configure HELIX_AUTH_API_IMAGE}
+    healthcheck: *api-startup
+    environment:
+      <<: *auth-environment
+      DOTNET_ENVIRONMENT: ${HELIX_AUTH_ENVIRONMENT:-Production}
+      SSL_CERT_DIR: /usr/lib/ssl/certs:/etc/helix/web-trust
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__Database: *identity-database-connection
+      Nats__Url: nats://nats:${NATS_PASSWORD:?Configurar NATS_PASSWORD}@nats:4222
+      AuthRuntime__BaseAddress: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      AuthRuntime__PathBase: /identity
+      AuthServerCertificate__CertificatePath: /etc/helix/auth-signing/signing-cert.pem
+      AuthServerCertificate__PrivateKeyPath: /etc/helix/auth-signing/signing-key.pem
+      DataProtection__KeysPath: /home/app/.aspnet/DataProtection-Keys
+      Authentication__OpenIddict__Authority: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      AccountLinks__BaseAddress: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      AccountLinks__BaseVaxtorAddress: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}
+      Cors__AllowedOrigins__0: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: 172.30.110.0/24
+      OpenApi__BaseUrl: /identity
+      OpenApi__Internal__DocumentationEnabled: "true"
+      OpenApi__Internal__Password: ${HELIX_INTERNAL_DOCS_PASSWORD:?Configure HELIX_INTERNAL_DOCS_PASSWORD}
+    volumes:
+      - *postgres-ca
+      - *web-trust
+      - type: bind
+        source: ./auth/api/appsettings.Production.json
+        target: /app/appsettings.${HELIX_AUTH_ENVIRONMENT:-Production}.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HELIX_AUTH_SIGNING_CERT_PATH:-./cert/auth-data-protection-cert.crt}
+        target: /etc/helix/auth-signing/signing-cert.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${HELIX_AUTH_SIGNING_KEY_PATH:-./cert/auth-data-protection-cert.key}
+        target: /etc/helix/auth-signing/signing-key.pem
+        read_only: true
+        bind:
+          create_host_path: false
+      - auth-data-protection:/home/app/.aspnet/DataProtection-Keys
+    depends_on:
+      otel-collector:
+        condition: service_started
+      auth-db-seeder:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+      nats-stream-manager:
+        condition: service_completed_successfully
+      auth-outbox-worker:
+        condition: service_started
+    networks: [helix]
+    restart: unless-stopped
+
+  platform-db-seeder:
+    <<: *postgres-client
+    image: ${HELIX_PLATFORM_DB_SEEDER_IMAGE:?Configurar HELIX_PLATFORM_DB_SEEDER_IMAGE}
+    environment:
+      <<: *otel-environment
+      DOTNET_ENVIRONMENT: Production
+      Database__Provider: PostgreSql
+      ConnectionStrings__Database: Host=${POSTGRES_HOST:?Configurar POSTGRES_HOST};Port=${POSTGRES_PORT:-5432};Username=helix_migrator;Password=${POSTGRES_MIGRATOR_PASSWORD:?Configurar POSTGRES_MIGRATOR_PASSWORD};Database=platform;SSL Mode=VerifyFull;Root Certificate=/etc/helix/postgresql/helix-core-root-ca.crt
+    depends_on:
+      otel-collector:
+        condition: service_started
+    networks: [helix]
+    restart: "no"
+
+  platform-outbox-worker:
+    <<: *postgres-client
+    image: ${HELIX_PLATFORM_OUTBOX_WORKER_IMAGE:?Configurar HELIX_PLATFORM_OUTBOX_WORKER_IMAGE}
+    environment:
+      <<: *otel-environment
+      DOTNET_ENVIRONMENT: Production
+      Database__Provider: PostgreSql
+      ConnectionStrings__Database: &platform-database-connection Host=${POSTGRES_HOST:?Configurar POSTGRES_HOST};Port=${POSTGRES_PORT:-5432};Username=helix_app;Password=${POSTGRES_APP_PASSWORD:?Configurar POSTGRES_APP_PASSWORD};Database=platform;SSL Mode=VerifyFull;Root Certificate=/etc/helix/postgresql/helix-core-root-ca.crt
+      Nats__Url: nats://nats:${NATS_PASSWORD:?Configurar NATS_PASSWORD}@nats:4222
+    depends_on:
+      otel-collector:
+        condition: service_started
+      platform-db-seeder:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+      nats-stream-manager:
+        condition: service_completed_successfully
+    networks: [helix]
+    restart: unless-stopped
+
+  platform-media-init:
+    image: ${HELIX_PLATFORM_INGESTION_API_IMAGE:?Configure HELIX_PLATFORM_INGESTION_API_IMAGE}
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["chown app:app /app/media && chmod 0700 /app/media"]
+    volumes:
+      - platform-media:/app/media
+    networks: [helix]
+    restart: "no"
+
+  platform-ingestion-api:
+    <<: *postgres-client
+    image: ${HELIX_PLATFORM_INGESTION_API_IMAGE:?Configure HELIX_PLATFORM_INGESTION_API_IMAGE}
+    healthcheck: *api-startup
+    environment:
+      <<: *otel-environment
+      ASPNETCORE_ENVIRONMENT: ${HELIX_PLATFORM_ENVIRONMENT:-Production}
+      SSL_CERT_FILE: /etc/helix/postgresql/helix-core-root-ca.crt
+      SSL_CERT_DIR: /usr/lib/ssl/certs:/etc/helix/web-trust
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OpenApi__BaseUrl: /ingestion
+      RecognitionTransport__MaxConcurrentPlateReports: "${HELIX_INGESTION_MAX_CONCURRENT_PLATE_REPORTS:-0}"
+      OpenApi__Internal__Password: ${HELIX_INTERNAL_DOCS_PASSWORD:?Configure HELIX_INTERNAL_DOCS_PASSWORD}
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: 172.30.110.0/24
+      Database__Provider: PostgreSql
+      ConnectionStrings__Database: *platform-database-connection
+      Nats__Url: nats://nats:${NATS_PASSWORD:?Configurar NATS_PASSWORD}@nats:4222
+      Authentication__OpenIddict__Authority: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      Authentication__OpenIddict__ValidIssuers__0: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      Authentication__OpenIddict__ValidAudiences__0: helix-platform
+      AuthAdministrationApiClient__BaseUrl: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity/
+      RecognitionMediaStorage__FileSystem__RootPath: /app/media
+      CameraFrameStorage__FileSystem__RootPath: /app/media
+    volumes:
+      - *postgres-ca
+      - *web-trust
+      - platform-media:/app/media
+    depends_on:
+      platform-media-init:
+        condition: service_completed_successfully
+      auth-api:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+      platform-db-seeder:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+      nats-stream-manager:
+        condition: service_completed_successfully
+    networks: [helix]
+    restart: unless-stopped
+
+  platform-api:
+    <<: *postgres-client
+    image: ${HELIX_PLATFORM_API_IMAGE:?Configurar HELIX_PLATFORM_API_IMAGE}
+    healthcheck: *api-startup
+    environment:
+      <<: *otel-environment
+      ASPNETCORE_ENVIRONMENT: ${HELIX_PLATFORM_ENVIRONMENT:-Production}
+      SSL_CERT_FILE: /etc/helix/postgresql/helix-core-root-ca.crt
+      SSL_CERT_DIR: /usr/lib/ssl/certs:/etc/helix/web-trust
+      ASPNETCORE_HTTP_PORTS: "8080"
+      OpenApi__BaseUrl: /platform
+      OpenApi__Internal__Password: ${HELIX_INTERNAL_DOCS_PASSWORD:?Configurar HELIX_INTERNAL_DOCS_PASSWORD en .env}
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks__0: 172.30.110.0/24
+      Database__Provider: PostgreSql
+      ConnectionStrings__Database: *platform-database-connection
+      Nats__Url: nats://nats:${NATS_PASSWORD:?Configurar NATS_PASSWORD}@nats:4222
+      Authentication__OpenIddict__Authority: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      Authentication__OpenIddict__ValidIssuers__0: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity
+      Authentication__OpenIddict__ValidAudiences__0: helix-platform
+      AuthAdministrationApiClient__BaseUrl: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/identity/
+      Cors__AllowedOrigins__0: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}
+      RecognitionMediaStorage__FileSystem__RootPath: /app/media
+      CameraFrameStorage__FileSystem__RootPath: /app/media
+    volumes:
+      - *postgres-ca
+      - *web-trust
+      - platform-media:/app/media
+    depends_on:
+      platform-media-init:
+        condition: service_completed_successfully
+      auth-api:
+        condition: service_started
+      otel-collector:
+        condition: service_started
+      platform-db-seeder:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+      nats-stream-manager:
+        condition: service_completed_successfully
+    networks: [helix]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    environment:
+      GF_SERVER_ROOT_URL: ${HELIX_PUBLIC_BASE_URL:?Configurar HELIX_PUBLIC_BASE_URL}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Configurar GRAFANA_ADMIN_PASSWORD en .env}
+      GF_SECURITY_COOKIE_SECURE: ${GRAFANA_COOKIE_SECURE:-true}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/grafana/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks: [helix]
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.6.7
+    command: ["-config.file=/etc/loki/helix.yaml", "-config.expand-env=true"]
+    environment:
+      LOKI_RETENTION_PERIOD: ${LOKI_RETENTION_PERIOD:-360h}
+    volumes:
+      - loki-data:/loki
+      - ./observability/loki.yaml:/etc/loki/helix.yaml:ro
+    networks: [helix]
+    restart: unless-stopped
+
+  nats-exporter:
+    image: natsio/prometheus-nats-exporter:0.17.3
+    command: ["-varz", "http://nats:8222"]
+    depends_on:
+      nats:
+        condition: service_healthy
+    networks: [helix]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    command:
+      - --config.file=/etc/prometheus/helix.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROMETHEUS_RETENTION_TIME:-15d}
+      - --storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-5GB}
+      - --web.enable-remote-write-receiver
+    volumes:
+      - prometheus-data:/prometheus
+      - ./observability/prometheus.yaml:/etc/prometheus/helix.yaml:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks: [helix]
+    restart: unless-stopped
+
+  tempo:
+    image: grafana/tempo:2.9.0
+    command: ["-config.file=/etc/tempo/helix.yaml", "-config.expand-env=true"]
+    environment:
+      TEMPO_RETENTION_PERIOD: ${TEMPO_RETENTION_PERIOD:-360h}
+    volumes:
+      - tempo-data:/var/tempo
+      - ./observability/tempo.yaml:/etc/tempo/helix.yaml:ro
+    stop_grace_period: 90s
+    networks: [helix]
+    restart: unless-stopped
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.144.0
+    command: ["--config=/etc/otelcol-contrib/helix.yaml"]
+    volumes:
+      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/helix.yaml:ro
+    depends_on:
+      loki:
+        condition: service_started
+      tempo:
+        condition: service_started
+    mem_limit: 512m
+    networks: [helix]
+    restart: unless-stopped
+
+networks:
+  helix:
+    ipam:
+      config:
+        - subnet: 172.30.110.0/24
+
+volumes:
+  platform-media:
+  auth-data-protection:
+  nats-data:
+  grafana-data:
+  loki-data:
+  prometheus-data:
+  tempo-data:
