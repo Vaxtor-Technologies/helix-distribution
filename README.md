@@ -1,93 +1,155 @@
-# distribution
+# Helix distribution
 
+The first delivery phase installs Helix with prepared local PostgreSQL and
+Auth installation inputs. It also updates the web images without running
+database migrations. Cloud publication, automatic database provisioning,
+and data-changing upgrades have separate acceptance criteria.
 
+Release preparation runs from this repository alone. Service repositories
+build the images; distribution consumes their digests. The application and
+Caddy Compose files, Auth bootstrap templates, JetStream inventory and
+observability settings are versioned here. When a shared Auth catalog or
+JetStream contract changes, review the corresponding distribution inputs
+explicitly. A release must remain rebuildable without an Aspire or solution
+checkout.
 
-## Getting started
+## Build a signed release
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+On Linux, use Python 3.11+ and OpenSSL 3. The image inventory is a JSON object whose keys are the service
+names in `docker-compose.yaml` and whose values
+are complete `repository@sha256:...` references. Include application and
+third-party images. Services that share an image still need their own
+inventory entry. Caddy is pinned separately in `compose.caddy.yaml`. Run
+these commands from the distribution checkout:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+```bash
+python3 release_build/compose.py \
+  --images /release-inputs/images.json \
+  --output /release-work/v1.3.0
 
-## Add your files
-
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
+python3 release_build/package.py v1.3.0 \
+  --payload /release-work/v1.3.0 \
+  --key /protected/release-signing.pem \
+  --notes /release-inputs/release-notes.md \
+  --output /release-output/v1.3.0
 ```
-cd existing_repo
-git remote add origin https://gitlab.vaxtor.com/helix-server-core/distribution.git
-git branch -M main
-git push -uf origin main
+
+The first command prepares the Compose payload without a signing key. The
+second reads that directory and produces the archive, `release.json`, its
+Ed25519 signature, and separate release notes. The manifest binds the
+version to the archive and each packaged file. CI can pass the prepared
+directory as an artifact to the protected signing job.
+
+### Development releases from GitLab Container Registry
+
+While Docker Hub publishing is unavailable, build both pilot packages with
+GitLab image references. Log Docker in to `gitlab.vaxtor.com:5050` with
+`read_registry` access and resolve an existing solution build tag:
+
+```bash
+python3 release_build/gitlab_inventory.py \
+  --tag 0.4.8 \
+  --output /release-inputs/gitlab-0.4.8-images.json
 ```
 
-## Integrate with your tools
+Pass the result to `compose.py --images`. This resolves the actual digests
+without publishing or modifying a tag. Use `--platform-receipts DIR` to
+replace the four Platform images with GitLab digests from one CI pipeline
+(`api.json`, `ingestion-api.json`, `database-seeder.json`, `outbox-worker.json`).
+The `0.4.8` frontends predate the current runtime configuration. For a full
+installation trial, pass current GitLab digests through `--web-ui` and
+`--web-ui-admin`, or select a newer solution build with both compatible
+frontends. Keep the same non-web references in the two pilot packages so
+the update guard can accept the web-only change.
 
-* [Set up project integrations](https://gitlab.vaxtor.com/helix-server-core/distribution/-/settings/integrations)
+Platform's protected default-branch pipeline temporarily defaults to
+`HELIX_ONPREM_REGISTRY=gitlab`. Set `HELIX_ONPREM_REGISTRY=dockerhub` and
+use the existing Docker Hub credentials to publish an official build after
+the Docker Hub push permission is restored. Third-party images keep their
+upstream repositories. The Linux host needs its own GitLab registry login
+with read-only access for `helix install --pull` or `helix update --pull`.
 
-## Collaborate with your team
+## Publish the administration tool
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+The public release key and the official URLs are selected when building the
+CLI artifact. This step does not use a private key:
 
-## Test and Deploy
+```bash
+python3 release_build/cli.py v1.0.0 \
+  --key /trusted-inputs/helix-release-public.pem \
+  --cli-url https://distribution.example.com/helix-cli-v1.0.0.tar.gz \
+  --channel-url https://distribution.example.com/stable.json \
+  --packages-url https://gitlab.example.com/api/v4/projects/123/packages/generic/helix \
+  --output /release-output/cli-v1.0.0
+```
 
-Use the built-in continuous integration in GitLab.
+Publish `bootstrap.sh` through the trusted distribution channel. It verifies
+the CLI archive against its built-in SHA-256 digest and installs `helix`.
+Omit the URLs when building an offline-only tool. The CLI uses the
+embedded Ed25519 public key for application releases; the stable channel
+only suggests a version. The package source must serve the three verified
+files under `<packages-url>/<version>/`. If GitLab requires authorization,
+place the HTTP request headers in the root-owned mode-0600
+`/etc/helix/package-headers` file. Authenticate Docker separately on the host
+if the selected image registry is private.
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+## Install Helix
 
-***
+Use a dedicated Linux host with Bash, Docker Compose, OpenSSL 3, `jq`, GNU
+tar, `gzip`, `curl`, `flock`, iproute2 and the PostgreSQL client tools.
+Prepare PostgreSQL locally with fresh `identity` and `platform` databases,
+the `helix_app` and `helix_migrator` logins, and verified TLS. For this pilot,
+use database passwords of at least 16 characters using letters, digits,
+`_` or `-`. Keep the hostname in the database TLS certificate and the
+public CA file ready.
 
-# Editing this README
+The DBA can use the [`postgres/`](postgres/) SQL on a fresh PostgreSQL
+instance to create the roles, databases and grants. Run `create-roles.sql`
+first, set the login passwords interactively with `psql`'s `\password`,
+then run `provision-identity.sql` and `provision-platform.sql` as the
+PostgreSQL administrator. These inputs are for manual preparation and are
+outside the signed application payload.
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+```bash
+sudo bash bootstrap.sh
+sudo helix install
+sudo helix status
+```
 
-## Suggestions for a good README
+For an offline host, load the images by digest and use the local artifacts:
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+```bash
+sudo bash bootstrap.sh --file /media/helix/helix-cli-v1.0.0.tar.gz
+sudo helix install --package /media/helix/v1.3.0
+```
 
-## Name
-Choose a self-explaining name for your project.
+The tool asks for the Helix hostname, local interface address and HTTPS
+mode, plus the local PostgreSQL TLS and credential inputs. The passwords
+are read without echo. For automation, pass `--non-interactive`,
+`--hostname`, `--bind-ip`, `--tls`, `--postgres-host`, `--postgres-port`,
+`--postgres-ca` and `--postgres-passwords`. The latter points to a mode-0600
+root-owned JSON file with `app` and `migrator` string properties. Password
+values never appear in command arguments.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+Helix generates its own Auth signing key, browser client IDs, initial
+catalog and service credentials, and keeps them under `/var/lib/helix`.
+Read the initial operator credentials from the mode-0600 file reported
+after installation. Caddy creates its HTTPS state on the host; in private
+mode enroll the public CA on clients.
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+## Check and apply an update
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+```bash
+sudo helix update --check
+sudo helix update --version v1.3.1
+sudo helix status
+```
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+Use `helix update --package DIR` for a local signed release. This phase
+admits changes to the Web UI and Admin UI images. Other image or packaged
+configuration changes are rejected before recreating services. If a
+readiness check fails, the tool reapplies the previous web images.
+`helix status` reports the active release, the phase of a pending
+operation and the Docker service state. Retry a pending operation with the
+same version or local package. PostgreSQL provisioning, data-changing
+updates and backup/restore remain separate work.

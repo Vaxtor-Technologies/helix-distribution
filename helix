@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+die() { printf 'Helix: %s\n' "$*" >&2; exit 1; }
+usage() {
+    cat <<'EOF'
+Usage:
+  sudo helix install [--version vX.Y.Z | --package DIR] [--non-interactive]
+  sudo helix update [--version vX.Y.Z | --package DIR] [--check]
+  sudo helix status
+  helix version
+
+First install: --hostname NAME --bind-ip IPV4 --tls private|public
+               --postgres-host NAME --postgres-port PORT --postgres-ca FILE
+               --postgres-passwords FILE
+Local package: --pull to fetch its images rather than use local images.
+Online package: --package-headers FILE for protected GitLab downloads.
+EOF
+}
+
+tool_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+source "$tool_dir/lib/release-manifest.sh"
+source "$tool_dir/lib/release-source.sh"
+source "$tool_dir/lib/operator-setup.sh"
+
+operation=${1:-help}
+case "$operation" in
+    help|--help|-h) usage; exit 0 ;;
+    version|install|update|status) shift ;;
+    *) usage >&2; die "Unknown command: $operation" ;;
+esac
+state=/var/lib/helix
+requested= package= package_headers= hostname= bind_ip= tls_mode=
+postgres_host= postgres_port= postgres_ca= postgres_passwords=
+check_only=false pull=false non_interactive=false
+while (( $# )); do
+    case "$1" in
+        --version|--package|--package-headers|--hostname|--bind-ip|--tls|--postgres-host|--postgres-port|--postgres-ca|--postgres-passwords)
+            (( $# >= 2 )) || die "Missing value for $1."
+            option=${1#--}
+            case "$option" in
+                version) requested=$2 ;;
+                tls) tls_mode=$2 ;;
+                *) printf -v "${option//-/_}" '%s' "$2" ;;
+            esac
+            shift ;;
+        --check) check_only=true ;;
+        --pull) pull=true ;;
+        --non-interactive) non_interactive=true ;;
+        --help|-h) usage; exit 0 ;;
+        *) die "Unknown option: $1" ;;
+    esac
+    shift
+done
+
+command -v jq >/dev/null || die 'Missing prerequisite: jq'
+if [[ $operation == version ]]; then
+    jq -er '"Helix CLI " + .cliVersion' "$tool_dir/release-source.json"
+    exit
+fi
+(( EUID == 0 )) || die "Run helix $operation as root on the installation host."
+active= pending= phase=
+if [[ -f $state/deployment.json ]]; then
+    active=$(jq -er '.active // ""' "$state/deployment.json")
+    pending=$(jq -er '.pending // ""' "$state/deployment.json")
+    phase=$(jq -er '.phase // ""' "$state/deployment.json")
+    [[ -z $active || $active =~ $helix_version_pattern ]] || die 'Invalid active release state.'
+    [[ -z $pending || $pending =~ $helix_version_pattern ]] || die 'Invalid pending release state.'
+fi
+if [[ $operation == status ]]; then
+    printf 'Active release: %s\nPending release: %s\n' "${active:-none}" "${pending:-none}"
+    if [[ -n $phase ]]; then printf 'Operation phase: %s\n' "$phase"; fi
+    if [[ -n $pending ]]; then
+        if [[ -n $active ]]; then
+            printf 'Retry with sudo helix update --version %s, or supply the same local package.\n' "$pending"
+        else
+            printf 'Retry with sudo helix install --version %s, or supply the same local package.\n' "$pending"
+        fi
+    fi
+    if [[ -n $active || -n $pending ]]; then
+        env -u DOCKER_CONTEXT DOCKER_HOST=unix:///var/run/docker.sock docker ps --all \
+            --filter label=com.docker.compose.project=helix-core \
+            --filter label=com.docker.compose.project=helix-https \
+            --format 'table {{.Names}}\t{{.Status}}' || die 'Could not read the local Docker status.'
+    fi
+    exit
+fi
+
+if [[ $operation == install ]]; then
+    [[ -z $active ]] || die 'Helix is installed. Use helix update.'
+    $check_only && die 'Use --check with helix update.'
+else
+    [[ -n $active ]] || die 'Helix has no active release. Use helix install to finish installation.'
+    [[ -z $hostname$bind_ip$tls_mode$postgres_host$postgres_port$postgres_ca$postgres_passwords ]] ||
+        die 'Installation settings cannot be changed through helix update.'
+fi
+if [[ -n $pending ]]; then
+    printf 'Pending release: %s\n' "$pending"
+    if ! $check_only; then
+        [[ -z $requested || $requested == "$pending" ]] || die 'Retry the pending release before selecting another.'
+        requested=$pending
+    fi
+fi
+if [[ -n $requested && ! $requested =~ $helix_version_pattern ]]; then die 'Use a version in vMAJOR.MINOR.PATCH form.'; fi
+
+trusted_key=$tool_dir/release-public.pem
+[[ -s $trusted_key ]] || die 'This tool does not include the trusted release key.'
+for dependency in curl openssl; do command -v "$dependency" >/dev/null || die "Missing prerequisite: $dependency"; done
+work=$(mktemp -d)
+trap 'rm -r -- "$work"' EXIT
+if [[ -z $package_headers && -f /etc/helix/package-headers ]]; then package_headers=/etc/helix/package-headers; fi
+resolve_release
+printf 'Active release: %s\nSelected release: %s (signature verified)\n' "${active:-none}" "$selected"
+if $check_only; then
+    if [[ $selected == "$active" ]]; then
+        printf 'The selected release is already active.\n'
+    elif [[ $(printf '%s\n' "$active" "$selected" | sort -V | sed -n '1p') == "$active" ]]; then
+        printf 'A newer release is available. Compatibility is checked before applying it.\n'
+    else
+        printf 'The selected release is older than the active version.\n'
+    fi
+    exit
+fi
+
+declare -a args=(--package "$package" --key "$trusted_key" --state "$state" --expect-version "$selected"
+    --operation "$operation")
+if $pull; then args+=(--pull); fi
+if [[ $operation == install && ! -f $state/configuration/installation.env && ! -f $state/installation.env ]]; then
+    prepare_setup
+    args+=(--setup "$setup")
+fi
+bash "$tool_dir/install-release.sh" "${args[@]}"
+if [[ $operation == install && -f $state/configuration/initial-credentials.txt ]]; then
+    printf 'Initial operator credentials: %s\n' "$state/configuration/initial-credentials.txt"
+fi
