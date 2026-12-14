@@ -1,0 +1,8 @@
+{
+	skip_install_trust
+}
+
+{$HELIX_CADDY_HOST} {
+	tls internal
+	import helix_routes
+}

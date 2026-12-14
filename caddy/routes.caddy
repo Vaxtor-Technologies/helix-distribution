@@ -1,0 +1,42 @@
+(helix_routes) {
+	route {
+		request_body {
+			max_size 104857600
+		}
+
+		respond /proxy-health "proxy running" 200
+
+		@slashless path /admin /grafana /identity /ingestion /platform
+		redir @slashless {path}/?{query} 308
+		respond /api/* 404
+		@capacityMetrics path /capacity-metrics /capacity-metrics/*
+		respond @capacityMetrics 404
+
+		handle /identity/* {
+			reverse_proxy auth-api:8080
+		}
+		handle_path /admin/* {
+			reverse_proxy web-ui-admin:8080
+		}
+		handle_path /platform/* {
+			reverse_proxy platform-api:8080 {
+				header_up X-Forwarded-Prefix /platform
+			}
+		}
+		handle_path /ingestion/* {
+			reverse_proxy platform-ingestion-api:8080 {
+				header_up X-Forwarded-Prefix /ingestion
+			}
+		}
+		handle /grafana/* {
+			reverse_proxy grafana:3000 {
+				transport http {
+					response_header_timeout 300s
+				}
+			}
+		}
+		handle {
+			reverse_proxy web-ui:8080
+		}
+	}
+}

@@ -1,0 +1,6 @@
+{$HELIX_CADDY_HOST} {
+	tls {
+		issuer acme
+	}
+	import helix_routes
+}
