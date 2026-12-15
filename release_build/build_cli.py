@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 
 FILES = (
     "helix", "runtime/apply-release.sh", "runtime/https.sh",
-    "runtime/release-manifest.sh", "runtime/release-source.sh",
+    "runtime/release-manifest.sh", "runtime/download.sh", "runtime/release-source.sh",
     "runtime/operator-setup.sh", "runtime/initial-config.sh",
 )
 

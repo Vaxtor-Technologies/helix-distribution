@@ -1,30 +1,4 @@
 # Resolve release metadata and treat downloaded files as data.
-download_https() {
-    local url=$1 destination=$2 max_bytes=$3 headers_file=$4 response http redirect
-    local -a headers=()
-    local -a request=(curl -q --proto '=https' --silent --show-error --fail --connect-timeout 10
-        --max-time 180 --max-filesize "$max_bytes" --output "$destination")
-    [[ $url == https://* ]] || die 'The release source must use HTTPS.'
-    if [[ -n $headers_file ]]; then
-        [[ -f $headers_file && ! -L $headers_file && $(stat -c '%u:%a' -- "$headers_file") == 0:600 ]] ||
-            die 'The package headers file must be root-owned with mode 0600.'
-        headers=(--header "@$headers_file")
-    fi
-    response=$("${request[@]}" "${headers[@]}" --write-out $'%{http_code}\n%{redirect_url}' -- "$url") ||
-        die 'Could not download from the configured release source.'
-    http=${response%%$'\n'*}
-    if [[ $http =~ ^(301|302|303|307|308)$ ]]; then
-        redirect=${response#*$'\n'}
-        [[ $redirect == https://* ]] || die 'The release source redirected outside HTTPS.'
-        # A GitLab object-store link is already authorized. Do not send the
-        # GitLab credentials to the redirect or any of its destinations.
-        http=$("${request[@]}" --location --proto-redir '=https' --max-redirs 3 \
-            --write-out '%{http_code}' -- "$redirect") || die 'Could not download the redirected release file.'
-    fi
-    [[ $http == 200 ]] || die "Expected HTTP 200 from the configured release source, got $http."
-    (( $(stat -c '%s' -- "$destination") <= max_bytes )) || die 'The downloaded file exceeds its size limit.'
-}
-
 resolve_release() {
     local source=$tool_dir/release-source.json channel_url package_base
     if [[ -n $package ]]; then
@@ -39,8 +13,9 @@ resolve_release() {
     if [[ -z $requested ]]; then
         [[ $channel_url == https://* ]] || die 'No stable channel configured. Select a version or use --package.'
         download_https "$channel_url" "$work/stable.json" 16384 ''
-        requested=$(jq -er '.version | select(type == "string")' "$work/stable.json") ||
+        requested=$(jq -er '.version | if . == null then "" else strings end' "$work/stable.json") ||
             die 'The stable channel returned invalid metadata.'
+        [[ -n $requested ]] || die 'No stable release is announced. Select a published release with --version.'
     fi
     [[ $requested =~ $helix_version_pattern ]] || die 'Use a release version in vMAJOR.MINOR.PATCH form.'
     package=$work/release

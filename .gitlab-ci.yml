@@ -1,8 +1,9 @@
-stages: [verify, publish]
+stages: [verify, publish, pages]
 
 workflow:
   rules:
     - if: '$CI_COMMIT_TAG =~ /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_COMMIT_TAG =~ /^stable-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && $CI_COMMIT_REF_PROTECTED == "true"'
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
 
@@ -15,7 +16,7 @@ verify:
     - apk add --no-cache python3 bash
   script:
     - bash -n helix
-    - for script in runtime/*.sh release_build/bootstrap.sh.in release_build/publish.sh; do bash -n "$script" || exit; done
+    - for script in runtime/*.sh release_build/bootstrap.sh.in release_build/publish.sh release_build/pages/install.sh.in; do bash -n "$script" || exit; done
     - python3 -B release_build/compose.py --images images.json --output payload
     - python3 -B release_build/verify_compose.py payload
   artifacts:
@@ -28,7 +29,7 @@ publish:
     - job: verify
       artifacts: true
   rules:
-    - if: '$CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"'
+    - if: '$CI_COMMIT_TAG =~ /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && $CI_COMMIT_REF_PROTECTED == "true"'
   # Scope the signing variables to this job and serialize version publication.
   environment:
     name: distribution-release
@@ -46,5 +47,31 @@ publish:
     - python3 -B release_build/package.py "$CI_COMMIT_TAG" --payload payload --key "$HELIX_RELEASE_PRIVATE_KEY" --notes release-notes.md --output application
     - openssl pkeyutl -verify -rawin -pubin -inkey "$HELIX_RELEASE_PUBLIC_KEY" -in application/release.json -sigfile application/release.json.sig
     # The bootstrap embeds the CLI archive; it is the only CLI download.
-    - python3 -B release_build/build_cli.py "$CI_COMMIT_TAG" --key "$HELIX_RELEASE_PUBLIC_KEY" --packages-url "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/helix" --output cli
+    - |
+      set --
+      case "${CI_PAGES_URL:-}" in
+        https://*) set -- --channel-url "${CI_PAGES_URL%/}/channels/stable.json" ;;
+      esac
+      python3 -B release_build/build_cli.py "$CI_COMMIT_TAG" --key "$HELIX_RELEASE_PUBLIC_KEY" \
+        --packages-url "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/helix" --output cli "$@"
     - bash release_build/publish.sh application cli
+
+publish-pages:
+  stage: pages
+  pages: true
+  resource_group: distribution-pages
+  needs:
+    - job: verify
+      artifacts: false
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE == "push"'
+    - if: '$CI_COMMIT_TAG =~ /^stable-v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ && $CI_COMMIT_REF_PROTECTED == "true"'
+  variables:
+    GIT_DEPTH: '0'
+  before_script:
+    - apk add --no-cache git python3 bash curl
+  script:
+    - git fetch origin "$CI_DEFAULT_BRANCH"
+    - git merge-base --is-ancestor "$CI_COMMIT_SHA" FETCH_HEAD
+    - python3 -B release_build/pages.py
+    - bash -n public/install

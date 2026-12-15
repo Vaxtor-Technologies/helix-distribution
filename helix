@@ -24,6 +24,7 @@ EOF
 
 tool_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
 source "$tool_dir/runtime/release-manifest.sh"
+source "$tool_dir/runtime/download.sh"
 source "$tool_dir/runtime/release-source.sh"
 source "$tool_dir/runtime/operator-setup.sh"
 

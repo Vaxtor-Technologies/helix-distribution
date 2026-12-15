@@ -6,33 +6,43 @@ replace only the web images and preserve the installation settings and CA.
 
 ## Install
 
-1. Prepare Bash, Docker Compose, OpenSSL 3, `jq`, GNU tar and coreutils,
-   `gzip`, `curl`, `flock`, iproute2 and the PostgreSQL client tools.
-   Install PostgreSQL locally.
-2. From the approved GitLab Release, download `bootstrap.sh` into a folder
-   on the Linux host. It contains the CLI for that version. For private
-   images, log Docker in with
-   read-only registry access. For private package downloads, put the HTTP
-   authorization header in `/etc/helix/package-headers`, owned by root with
-   mode `0600`. These credentials are separate.
-3. From that folder, install the tool and obtain the scripts for its release:
+Prepare Bash, Docker Compose, OpenSSL 3, `jq`, GNU tar and coreutils,
+`gzip`, `curl`, `flock`, iproute2 and the PostgreSQL client tools. Install
+PostgreSQL locally. For private images, log Docker in with read-only
+registry access. To read private packages, put the HTTP authorization
+header in `/etc/helix/package-headers`, owned by root with mode `0600`.
 
-   ```bash
-   sudo bash bootstrap.sh
-   sudo helix postgres scripts
-   ```
+Install the tool using the HTTPS URL shown in Distribution under
+**Deploy > Pages**:
 
-4. Use the verified scripts at the printed path to prepare the
-   [local databases and TLS](postgres/README.md). Then install:
+```bash
+pages_url='https://pages.example.com/helix/distribution'
+curl -fsSL "$pages_url/install" | sudo bash
+```
 
-   ```bash
-   sudo helix install
-   sudo helix status
-   ```
+By default the installer uses the announced stable release. To select a
+specific release, use `curl -fsSL "$pages_url/install" | sudo bash -s -- --version v0.0.3`.
+To inspect the installer before running it, download `/install` to a file
+and run it with `sudo bash`. The version-specific `bootstrap.sh` in each
+GitLab Release is also available for offline use.
+
+Obtain the verified scripts for the release you selected:
+
+```bash
+sudo helix postgres scripts
+```
+
+Use the scripts at the printed path to prepare the
+[local databases and TLS](postgres/README.md). Then install and check status:
+
+```bash
+sudo helix install
+sudo helix status
+```
 
 The installer selects the version of the CLI, then asks for the hostname,
-interface, HTTPS mode and PostgreSQL
-inputs. It keeps installation state under `/var/lib/helix` and reports the
+interface, HTTPS mode and PostgreSQL inputs. It keeps installation state
+under `/var/lib/helix` and reports the
 path to the protected initial credentials file. In private HTTPS mode,
 export the public CA with `sudo helix ca > helix-root-ca.crt` and trust it on
 clients. Public mode requires a hostname and ingress reachable for ACME.
@@ -54,8 +64,9 @@ For a local package use `--package DIR`. The check verifies the signed
 metadata; the installer checks compatibility before changing containers.
 If the new web images fail their checks, it attempts to restore the previous
 images. If an operation is interrupted, retry the same release shown by
-`helix status`. An update requires an explicit version or local package;
-the stable channel is not published yet.
+`helix status`. Supply an explicit version or a local package to override
+the stable channel. Older tools without a channel URL need an explicit
+version or package.
 
 ## Repository map
 

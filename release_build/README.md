@@ -60,6 +60,36 @@ files but did not create its Release, a retry can reuse identical files and
 fill in missing uploads. A file with different bytes fails.
 The job does not deploy to a VM or promote the stable channel.
 
+## Publish Pages and promote a stable release
+
+Enable GitLab Pages for the project and allow clients to read the site
+without a GitLab login. The project and its package registry can remain
+private. Protect the default branch and the `stable-v*` tag pattern.
+Permit only release maintainers to create those tags; keep promotion tags
+in the repository as the channel's history.
+
+A push to the protected default branch publishes `/install` and
+`/channels/stable.json`. Use the HTTPS URL under **Deploy > Pages**.
+The installer reads only the version from the channel and downloads the
+bootstrap from the private package registry. The channel has no version
+until the first promotion; `install --version` works with a published version.
+
+After validating a published release in the lab, create a protected
+promotion tag on a commit from the default branch that includes the Pages
+pipeline. For example, from a current checkout of the default branch:
+
+```bash
+git tag stable-v0.0.3
+git push origin refs/tags/stable-v0.0.3
+```
+
+This tag selects the already published `v0.0.3`; it does not rebuild or
+resign it. The Pages job verifies the corresponding GitLab Release and
+bootstrap link. It always reads the highest promotion tag from GitLab in
+version order, even when an older job is retried. Never move or delete a
+promotion tag. To correct a stable release, publish and validate a higher
+version, then promote it.
+
 ## Tools
 
 - `gitlab_inventory.py`: resolve GitLab image digests, optionally using the
