@@ -28,73 +28,96 @@ openssl pkey -in helix-release-private.pem -pubout -out helix-release-public.pem
 if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
 ```
 
-## GitLab
+## Configure the GitHub repository
 
-- In **Settings > Repository > Protected tags**, protect `v*` and let only
-  the release maintainers create matching tags. Tag a commit reachable
-  from the default branch with a version such as `v1.0.0`.
-- In **Operate > Environments**, create `distribution-release` if it does
-  not exist. Leave the external URL empty; this environment scopes access
-  to the signing variables.
-- In **Settings > CI/CD > Variables**, create `HELIX_RELEASE_PRIVATE_KEY`
-  from `helix-release-private.pem` and `HELIX_RELEASE_PUBLIC_KEY` from
-  `helix-release-public.pem`. Use type **File**, enable **Protect variable**,
-  set the environment scope to `distribution-release`, and disable variable
-  expansion. Set **Visibility** to **Visible**: GitLab masking requires a
-  single line without whitespace, and PEM values contain line breaks.
-  Paste the complete PEM, including its `BEGIN` and `END` lines,
-  into each value. The publication job receives the file paths. It signs
-  with the private key and ships only the public key in the CLI.
-- Enable Generic Packages and Releases for the project. Disable duplicate
-  uploads for generic package versions, and keep published versions and image
-  digests available. The job token is used within this project.
+- Enable GitHub Actions and protect `main`. In **Settings > Rules > Rulesets**,
+  create two **New tag ruleset** entries. Set both to **Active** and set
+  **Target tags > Include by pattern** to `v*`:
+  - **Release tag creation**: enable only **Restrict creations**. Add the
+    release maintainers' team to the bypass list with mode **Always**.
+  - **Release tag immutability**: enable **Restrict updates** and **Restrict
+    deletions**. Leave the bypass list empty.
 
-Merge requests and default-branch pushes validate the packaged Compose without
-starting it. A protected version tag also builds the self-contained bootstrap,
-signs the release manifest, verifies the signature with the configured public
-key, uploads the application and CLI artifacts plus the three PostgreSQL
-scripts, and creates the GitLab Release. Publication is
-serialized and rejects a version equal to or below the highest published
-`vMAJOR.MINOR.PATCH`, before uploading files. If an earlier run uploaded
-files but did not create its Release, a retry can reuse identical files and
-fill in missing uploads. A file with different bytes fails.
-The job does not deploy to a VM or promote the stable channel.
+  Keeping these rules separate allows maintainers to create release tags
+  while preventing them from moving or deleting tags already pushed.
+- In **Settings > Environments**, create `distribution-release` and restrict
+  deployments to the version tag pattern `v*`. Add environment secrets
+  `HELIX_RELEASE_PRIVATE_KEY` and `HELIX_RELEASE_PUBLIC_KEY` from the
+  corresponding PEM files, including their `BEGIN` and `END` lines.
+  The workflow uses files for signing and ships only the public key.
+
+Tag rules protect Git refs. GitHub's separate **immutable releases** setting
+can affect whether a published pre-release can be edited. Leave it off unless
+your GitHub settings allow promotion without changing the release assets.
+
+## Publish a new version
+
+1. Update `images.json` and `release-notes.md` as needed. On GitHub, check
+   that the intended commit is on `main`, contains the release workflow and
+   has passed validation. A push to `main` without a tag validates Compose
+   but does not publish a release.
+2. In [Releases](https://github.com/Vaxtor-Technologies/helix-distribution/releases),
+   check the highest published version, including pre-releases. Choose a
+   strictly higher version in `vMAJOR.MINOR.PATCH` form, with no leading
+   zeroes except for `0` itself. The publisher also enforces `v0.0.3` as the
+   historical floor, so `v0.0.4` is the earliest possible GitHub release.
+   The tags already imported did not bring their releases or assets.
+3. If the validated commit is the current GitHub `main` tip, run these
+   commands from the Distribution checkout, with `origin` pointing to GitHub.
+   Replace the example version with the one you selected:
+
+   ```bash
+   git fetch origin main
+   git log -1 --oneline origin/main
+   ```
+
+   Confirm the commit shown is the one you checked, then create and push its tag:
+
+   ```bash
+   version=v0.0.4
+   git tag "$version" origin/main
+   git push origin "refs/tags/$version"
+   ```
+
+4. In **Actions**, check that **Verify and publish a release** succeeds for
+   the tag. In **Releases**, verify the version is marked **Pre-release** and
+   contains the signed release assets and `bootstrap.sh`.
+
+The tag rulesets select `v*`; Actions checks the exact format. A tag such as
+`v1.2` or `stable-v1.2.3`, or a valid version tag without protection, fails
+validation when it triggers the workflow. A version at or below the highest
+already published fails before uploading files. These checks can reject the
+release even if GitHub accepted the tag push. Do not move or reuse a pushed
+tag. If the commit or version was wrong, use a new, higher version. If only
+the upload was interrupted, rerun the workflow for the same tag; it reuses
+identical draft assets and uploads missing files.
+
+While the GitHub repository is private, test the installer with the release
+assets downloaded from GitHub and `--package` on the VM. Image downloads
+still use the registries recorded in `images.json`.
 
 ## Publish Pages and promote a stable release
 
-Enable GitLab Pages for the project and allow clients to read the site
-without a GitLab login. The project and its package registry can remain
-private. Protect the default branch and the `stable-v*` tag pattern.
-Permit only release maintainers to create those tags; keep promotion tags
-in the repository as the channel's history.
+After the repository is approved for public access, choose **GitHub Actions**
+under **Settings > Pages > Source**. In **Settings > Secrets and variables >
+Actions > Variables**, set `HELIX_ENABLE_PAGES` to `true`. If the `github-pages`
+  environment restricts deployment refs, allow `main` and protected
+  `v*` tags. The workflow rejects publication from a private repository.
 
-A push to the protected default branch publishes `/install` and
-`/channels/stable.json`. Use the HTTPS URL under **Deploy > Pages**.
-If GitLab provides an HTTP `CI_PAGES_URL` but the site is already served
-over HTTPS by a proxy or a custom domain, set the project CI/CD variable
-`HELIX_PAGES_URL` to that working HTTPS base URL, without `/install` or
-`/channels/stable.json`. The Pages job and future CLI builds use the same
-override. If the site has no working HTTPS endpoint, ask the instance
-administrator to enable HTTPS before publishing the installer.
-The installer reads only the version from the channel and downloads the
-bootstrap from the private package registry. The channel has no version
-until the first promotion; `install --version` works with a published version.
+A push to the protected `main` publishes `/install` and `/channels/stable.json`.
+The Pages deployment reports the HTTPS URL. Set the `HELIX_PAGES_URL`
+repository variable to that base URL so new CLI builds know where to check
+for updates. The installer uses the Pages URL automatically. Without a
+promotion, the installer requires `--version` to select a published release.
 
-After validating a published release in the lab, create a protected
-promotion tag on a commit from the default branch that includes the Pages
-pipeline. For example, from a current checkout of the default branch:
-
-```bash
-git tag stable-v0.0.3
-git push origin refs/tags/stable-v0.0.3
-```
-
-This tag selects the already published `v0.0.3`; it does not rebuild or
-resign it. The Pages job verifies the corresponding GitLab Release and
-bootstrap link. It always reads the highest promotion tag from GitLab in
-version order, even when an older job is retried. Never move or delete a
-promotion tag. To correct a stable release, publish and validate a higher
-version, then promote it.
+After validating a pre-release in the lab, open it in **Releases**, choose
+**Edit**, clear **This is a pre-release**, and save. This promotes the same
+assets without rebuilding, resigning, or creating another tag. Pages reads
+the current Releases and selects the highest published stable version in
+numeric order, regardless of the GitHub **Latest** badge. It refuses to
+serve a lower version than the one already announced. If the edit does not
+trigger Pages, run **Publish the installer and stable channel** from
+**Actions** on `main`.
 
 ## Tools
 
@@ -108,8 +131,7 @@ version, then promote it.
 - `build_cli.py`: package `helix`, its Bash modules and the trusted public key.
   It embeds that archive in `bootstrap.sh` from `bootstrap.sh.in`. The
   bootstrap verifies the archive's SHA-256 digest before installing it.
-- `publish.sh`: upload the outputs and link them in the GitLab Release using
-  the job token.
+- `publish.sh`: publish the outputs as GitHub Release assets using `GITHUB_TOKEN`.
 
 For a local build check, from the distribution root with Python 3.11+ and
 Docker Compose:

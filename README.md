@@ -8,12 +8,11 @@ replace only the web images and preserve the installation settings and CA.
 
 Prepare Bash, Docker Compose, OpenSSL 3, `jq`, GNU tar and coreutils,
 `gzip`, `curl`, `flock`, iproute2 and the PostgreSQL client tools. Install
-PostgreSQL locally. For private images, log Docker in with read-only
-registry access. To read private packages, put the HTTP authorization
-header in `/etc/helix/package-headers`, owned by root with mode `0600`.
+PostgreSQL locally. For private images, run
+`sudo docker login gitlab.vaxtor.com:5050` with read-only registry access.
 
 Install the tool using the HTTPS URL shown in Distribution under
-**Deploy > Pages**:
+**Settings > Pages**, after the repository and Pages are public:
 
 ```bash
 pages_url='https://pages.example.com/helix/distribution'
@@ -21,10 +20,11 @@ curl -fsSL "$pages_url/install" | sudo bash
 ```
 
 By default the installer uses the announced stable release. To select a
-specific release, use `curl -fsSL "$pages_url/install" | sudo bash -s -- --version v0.0.3`.
+specific GitHub release, use `curl -fsSL "$pages_url/install" | sudo bash -s -- --version v0.0.4`
+with a version published in GitHub Releases.
 To inspect the installer before running it, download `/install` to a file
 and run it with `sudo bash`. The version-specific `bootstrap.sh` in each
-GitLab Release is also available for offline use.
+GitHub Release is also available for offline use.
 
 Obtain the verified scripts for the release you selected:
 
@@ -47,10 +47,12 @@ path to the protected initial credentials file. In private HTTPS mode,
 export the public CA with `sudo helix ca > helix-root-ca.crt` and trust it on
 clients. Public mode requires a hostname and ingress reachable for ACME.
 
-For an offline host, bring the self-contained bootstrap, the signed
-application package with its three SQL files, and all images at their
-recorded digests. Pass `--package DIR` to both `sudo helix postgres scripts`
-and `sudo helix install`, using the directory that holds the signed files.
+For a private repository or an offline host, download the approved GitHub
+Release assets first. Run the matching `bootstrap.sh` and pass `--package DIR`
+to both `sudo helix postgres scripts` and `sudo helix install`, using the
+directory with the signed release and its three SQL files. Add `--pull`
+to the install command to pull private images using Docker's login.
+On an offline host, load the images by digest first and omit `--pull`.
 
 ## Check and apply an update
 
@@ -67,6 +69,21 @@ images. If an operation is interrupted, retry the same release shown by
 `helix status`. Supply an explicit version or a local package to override
 the stable channel. Older tools without a channel URL need an explicit
 version or package.
+
+## Publish a release
+
+Push one new protected `vMAJOR.MINOR.PATCH` tag on a validated commit from
+`main`. Use a version higher than every release already published, including
+pre-releases and the historical `v0.0.3`. A push to `main` without a tag runs
+validation only. Invalid tags fail validation and equal or older versions
+cannot publish.
+
+GitHub Actions publishes the signed assets as a **pre-release**. After lab
+acceptance, edit that Release and clear **This is a pre-release** to make it
+eligible for the stable channel. Keep the same tag and assets.
+See the [publishing guide](release_build/README.md#publish-a-new-version)
+for the tag commands and [GitHub configuration](release_build/README.md#configure-the-github-repository)
+for the two tag rulesets and signing secrets.
 
 ## Repository map
 
