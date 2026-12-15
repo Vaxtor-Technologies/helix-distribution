@@ -60,8 +60,6 @@ def build():
         raise ValueError("GitHub Pages must provide an HTTPS base URL.")
     if os.environ.get("GITHUB_REF_PROTECTED") != "true":
         raise ValueError("Pages publication requires a protected ref.")
-    if subprocess.check_output(["gh", "api", f"repos/{repo}", "--jq", ".visibility"], text=True).strip() != "public":
-        raise ValueError("Enable Pages only after the distribution repository is approved for public access.")
     packages = f"https://github.com/{repo}/releases/download"
     channel = f"{pages_url}/channels/stable.json"
     version = stable_version(repo)

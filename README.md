@@ -11,8 +11,8 @@ Prepare Bash, Docker Compose, OpenSSL 3, `jq`, GNU tar and coreutils,
 PostgreSQL locally. For private images, run
 `sudo docker login gitlab.vaxtor.com:5050` with read-only registry access.
 
-Install the tool using the HTTPS URL shown in Distribution under
-**Settings > Pages**, after the repository and Pages are public:
+When the release assets are publicly downloadable, install the tool using
+the HTTPS URL shown in Distribution under **Settings > Pages**:
 
 ```bash
 pages_url='https://pages.example.com/helix/distribution'

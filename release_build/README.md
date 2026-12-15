@@ -98,10 +98,12 @@ still use the registries recorded in `images.json`.
 
 ## Publish Pages and promote a stable release
 
-After the repository is approved for public access, choose **GitHub Actions**
-under **Settings > Pages > Source**. If the `github-pages` environment
-restricts deployment refs, allow `main` and protected `v*` tags. The
-workflow rejects publication from a private repository.
+Choose **GitHub Actions** under **Settings > Pages > Source**. If the
+`github-pages` environment restricts deployment refs, allow `main` and
+protected `v*` tags. GitHub controls the site's visibility independently of
+the repository. If the site is public but the repository is private, the
+site can announce a stable version, but downloading its release assets
+still requires repository access.
 
 In **Settings > Secrets and variables > Actions > Variables**, set
 `HELIX_PAGES_URL` to the HTTPS base URL for the site, without `/install` or
