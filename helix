@@ -7,13 +7,14 @@ die() { printf 'Helix: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'EOF'
 Usage:
-  sudo helix postgres scripts [--version vX.Y.Z | --package DIR]
-  sudo helix install [--version vX.Y.Z | --package DIR] [--non-interactive]
-  sudo helix update [--version vX.Y.Z | --package DIR] [--check]
+  sudo helix postgres scripts [--version X.Y.Z | --package DIR]
+  sudo helix install [--version X.Y.Z | --package DIR] [--non-interactive]
+  sudo helix update [--version X.Y.Z | --package DIR] [--check]
   sudo helix status
   sudo helix ca
   helix version
 
+Versions: --version accepts X.Y.Z or vX.Y.Z.
 First install: --hostname NAME --bind-ip IPV4 --tls private|public
                --postgres-host NAME --postgres-port PORT --postgres-ca FILE
                --postgres-passwords FILE
@@ -47,7 +48,10 @@ while (( $# )); do
             (( $# >= 2 )) || die "Missing value for $1."
             option=${1#--}
             case "$option" in
-                version) requested=$2 ;;
+                version)
+                    requested=v${2#v}
+                    [[ $requested =~ $helix_version_pattern ]] ||
+                        die 'Use --version MAJOR.MINOR.PATCH with an optional leading v.' ;;
                 tls) tls_mode=$2 ;;
                 *) printf -v "${option//-/_}" '%s' "$2" ;;
             esac
@@ -124,7 +128,6 @@ if [[ -z $requested && -z $package && ( $operation == install || $operation == p
     requested=$(jq -er '.cliVersion' "$tool_dir/release-source.json")
     [[ $requested =~ $helix_version_pattern ]] || die 'The CLI has no valid default version.'
 fi
-if [[ -n $requested && ! $requested =~ $helix_version_pattern ]]; then die 'Use a version in vMAJOR.MINOR.PATCH form.'; fi
 
 trusted_key=$tool_dir/release-public.pem
 [[ -s $trusted_key ]] || die 'This tool does not include the trusted release key.'

@@ -20,8 +20,10 @@ curl -fsSL "$pages_url/install" | sudo bash
 ```
 
 By default the installer uses the announced stable release. To select a
-specific GitHub release, use `curl -fsSL "$pages_url/install" | sudo bash -s -- --version v0.0.4`
-with a version published in GitHub Releases.
+specific GitHub release, use `curl -fsSL "$pages_url/install" | sudo bash -s -- --version 0.0.5`
+with a version published in GitHub Releases. Both the Pages installer and
+the Helix CLI accept `--version 0.0.5` and `--version v0.0.5`; both select
+the same GitHub tag, `v0.0.5`.
 To inspect the installer before running it, download `/install` to a file
 and run it with `sudo bash`. The version-specific `bootstrap.sh` in each
 GitHub Release is also available for offline use.
