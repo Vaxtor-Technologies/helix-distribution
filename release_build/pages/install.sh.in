@@ -36,10 +36,6 @@ fi
 pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 [[ $version =~ $pattern ]] || die 'Use a version in vMAJOR.MINOR.PATCH form.'
 
-headers=/etc/helix/package-headers
-if [[ ! -e $headers && ! -L $headers ]]; then
-    die 'Configure read access to the private package registry in /etc/helix/package-headers first.'
-fi
 printf 'Installing the Helix tool for %s.\n' "$version"
-download_https "$packages/$version/bootstrap.sh" "$work/bootstrap.sh" 4194304 "$headers"
+download_https "$packages/$version/bootstrap.sh" "$work/bootstrap.sh" 4194304 ''
 bash -- "$work/bootstrap.sh"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish the installer and stable metadata from protected promotion tags."""
+"""Publish the installer and stable metadata from approved GitHub Releases."""
 
 import json
 import os
@@ -9,64 +9,64 @@ import shlex
 import shutil
 import subprocess
 import sys
-import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PROMOTION = re.compile(r"refs/tags/stable-(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))")
+VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
-def stable_version():
-    # Read the current remote refs, not this pipeline's snapshot. Promotion tags
-    # are kept permanently so an older job cannot move the channel backwards.
-    refs = subprocess.check_output(
-        ["git", "ls-remote", "--tags", "--refs", "origin", "refs/tags/stable-v*"], text=True
-    )
-    versions = (PROMOTION.fullmatch(line.split("\t", 1)[1]) for line in refs.splitlines())
-    latest = max((version for version in versions if version),
-                 key=lambda version: tuple(int(part) for part in version.groups()[1:]), default=None)
-    return latest[1] if latest else None
-
-
-def verify_release(project, packages, version, headers):
-    subprocess.run(["git", "fetch", "--no-tags", "origin", f"refs/tags/{version}"], check=True)
-    commit = subprocess.check_output(["git", "rev-parse", "FETCH_HEAD^{commit}"], text=True).strip()
-    release = json.loads(subprocess.check_output(
-        ["curl", "-q", "--proto", "=https", "--fail", "--silent", "--show-error",
-         "--connect-timeout", "10", "--max-time", "30", "--max-filesize", "1048576",
-         "--header", f"@{headers}", f"{project}/releases/{version}"]
+def stable_version(repo):
+    # Read current Releases, not the event snapshot or GitHub's Latest badge.
+    pages = json.loads(subprocess.check_output(
+        ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"]
     ))
-    expected = f"{packages}/{version}/bootstrap.sh"
-    if (release.get("tag_name") != version or release.get("commit", {}).get("id") != commit
-            or not any(link.get("name") == "bootstrap.sh" and link.get("url") == expected
-                       for link in release.get("assets", {}).get("links", []))):
-        raise ValueError(f"{version} is not a published Helix Release for that tag.")
+    stable = [release for page in pages for release in page
+              if not release["draft"] and not release["prerelease"] and VERSION.fullmatch(release["tag_name"])]
+    if not stable:
+        return None
+    latest = max(stable, key=lambda release: tuple(map(int, VERSION.fullmatch(release["tag_name"]).groups())))
+    tag = latest["tag_name"]
+    expected = {"bootstrap.sh", f"helix-{tag}.tar.gz", "release.json", "release.json.sig",
+                "create-roles.sql", "provision-identity.sql", "provision-platform.sql"}
+    if not expected <= {asset["name"] for asset in latest["assets"] if asset["state"] == "uploaded"}:
+        raise ValueError(f"{tag} is missing the published Helix assets.")
+    return tag
+
+
+def reject_channel_regression(channel, version):
+    # Initial deployment returns 404. Any other unexpected status fails closed.
+    response = subprocess.check_output(
+        ["curl", "-q", "--proto", "=https", "--silent", "--show-error", "--max-time", "30",
+         "--max-filesize", "16384", "--write-out", "\n%{http_code}", channel], text=True
+    )
+    body, status = response.rsplit("\n", 1)
+    if status == "404":
+        return
+    if status != "200":
+        raise ValueError(f"Cannot check the currently published stable channel (HTTP {status}).")
+    previous = json.loads(body)["version"]
+    if previous is None:
+        return
+    if not isinstance(previous, str) or not VERSION.fullmatch(previous):
+        raise ValueError("The published stable channel has an invalid version.")
+    if version is None or tuple(map(int, VERSION.fullmatch(version).groups())) < \
+            tuple(map(int, VERSION.fullmatch(previous).groups())):
+        raise ValueError(f"Cannot move the stable channel backwards from {previous}.")
 
 
 def build():
-    api_url = os.environ["CI_API_V4_URL"].rstrip("/")
-    if not api_url.startswith("https://"):
-        raise ValueError("CI_API_V4_URL must use HTTPS to send the GitLab job token.")
-    public_url = os.environ.get("HELIX_PAGES_URL")
-    pages_url = (public_url or os.environ.get("CI_PAGES_URL", "")).rstrip("/")
+    repo = os.environ["GITHUB_REPOSITORY"]
+    pages_url = os.environ["HELIX_PAGES_URL"].rstrip("/")
     if not pages_url.startswith("https://"):
-        if public_url:
-            raise ValueError("HELIX_PAGES_URL must be the externally reachable HTTPS Pages URL.")
-        raise ValueError("CI_PAGES_URL is unavailable or not HTTPS. Enable HTTPS for Pages, or set "
-                         "HELIX_PAGES_URL to the existing externally reachable HTTPS Pages URL.")
-    if os.environ.get("CI_COMMIT_REF_PROTECTED") != "true":
+        raise ValueError("GitHub Pages must provide an HTTPS base URL.")
+    if os.environ.get("GITHUB_REF_PROTECTED") != "true":
         raise ValueError("Pages publication requires a protected ref.")
-    project = f'{api_url}/projects/{os.environ["CI_PROJECT_ID"]}'
-    packages = f"{project}/packages/generic/helix"
-    version = stable_version()
-    if version:
-        with tempfile.TemporaryDirectory() as work:
-            headers = Path(work) / "headers"
-            headers.write_text(f'JOB-TOKEN: {os.environ["CI_JOB_TOKEN"]}\n')
-            headers.chmod(0o600)
-            verify_release(project, packages, version, headers)
-
+    if subprocess.check_output(["gh", "api", f"repos/{repo}", "--jq", ".visibility"], text=True).strip() != "public":
+        raise ValueError("Enable Pages only after the distribution repository is approved for public access.")
+    packages = f"https://github.com/{repo}/releases/download"
     channel = f"{pages_url}/channels/stable.json"
+    version = stable_version(repo)
+    reject_channel_regression(channel, version)
     installer = (ROOT / "release_build/pages/install.sh.in").read_text()
     installer = installer.replace("@CHANNEL@", shlex.quote(channel)).replace("@PACKAGES@", shlex.quote(packages))
     installer = installer.replace("@DOWNLOAD@", (ROOT / "runtime/download.sh").read_text().rstrip())

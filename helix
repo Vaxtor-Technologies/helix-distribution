@@ -18,7 +18,7 @@ First install: --hostname NAME --bind-ip IPV4 --tls private|public
                --postgres-host NAME --postgres-port PORT --postgres-ca FILE
                --postgres-passwords FILE
 Local package: --pull to fetch its images rather than use local images.
-Online package: --package-headers FILE for protected GitLab downloads.
+Online package: --package-headers FILE for a protected package endpoint.
 EOF
 }
 
@@ -131,7 +131,6 @@ trusted_key=$tool_dir/release-public.pem
 for dependency in curl openssl; do command -v "$dependency" >/dev/null || die "Missing prerequisite: $dependency"; done
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
-if [[ -z $package_headers && -f /etc/helix/package-headers ]]; then package_headers=/etc/helix/package-headers; fi
 resolve_release
 if [[ $operation == postgres ]]; then
     export_postgres_scripts
