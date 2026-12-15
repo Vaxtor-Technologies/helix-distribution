@@ -17,7 +17,8 @@ releases="$project/releases"
 request=(curl -q --proto '=https' --silent --show-error --connect-timeout 10 --max-time 180)
 authenticated=("${request[@]}" --header "@$work/headers")
 files=("$1/helix-$tag.tar.gz" "$1/release.json" "$1/release.json.sig"
-    "$1/release-notes.md" "$2/bootstrap.sh" "$2/helix-cli-$tag.tar.gz")
+    "$1/release-notes.md" "$1/create-roles.sql" "$1/provision-identity.sql" "$1/provision-platform.sql"
+    "$2/bootstrap.sh" "$2/helix-cli-$tag.tar.gz")
 missing=()
 links=()
 

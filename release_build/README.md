@@ -52,7 +52,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
 Merge requests and default-branch pushes validate the packaged Compose without
 starting it. A protected version tag also builds the CLI archive and bootstrap,
 signs the release manifest, verifies the signature with the configured public
-key, uploads the six files and creates the GitLab Release. Publication is
+key, uploads the application and CLI artifacts plus the three PostgreSQL
+scripts, and creates the GitLab Release. Publication is
 serialized and rejects a version equal to or below the highest published
 `vMAJOR.MINOR.PATCH`, before uploading files. If an earlier run uploaded
 files but did not create its Release, a retry can reuse identical files and
@@ -65,8 +66,9 @@ The job does not deploy to a VM or promote the stable channel.
   four Platform receipts and explicit Web UI and Admin UI digests.
 - `compose.py` and `verify_compose.py`: stage the allowlisted files, then
   check the resolved inventory, shared network and published ports.
-- `package.py`: create `helix-<version>.tar.gz`, `release.json`,
-  `release.json.sig` and the release notes using OpenSSL 3.
+- `package.py`: create the application archive, release notes and signed
+  manifest using OpenSSL 3. It publishes the PostgreSQL scripts separately
+  and records their hashes in the signed manifest.
 - `build_cli.py`: package `helix`, its Bash modules and the trusted public key.
   It turns `bootstrap.sh.in` into a bootstrap that verifies the CLI archive's
   SHA-256 digest before installing it.

@@ -7,6 +7,7 @@ die() { printf 'Helix: %s\n' "$*" >&2; exit 1; }
 usage() {
     cat <<'EOF'
 Usage:
+  sudo helix postgres scripts [--version vX.Y.Z | --package DIR]
   sudo helix install [--version vX.Y.Z | --package DIR] [--non-interactive]
   sudo helix update [--version vX.Y.Z | --package DIR] [--check]
   sudo helix status
@@ -29,11 +30,14 @@ source "$tool_dir/runtime/operator-setup.sh"
 operation=${1:-help}
 case "$operation" in
     help|--help|-h) usage; exit 0 ;;
+    postgres)
+        [[ ${2:-} == scripts ]] || die 'Use helix postgres scripts.'
+        shift 2 ;;
     version|install|update|status|ca) shift ;;
     *) usage >&2; die "Unknown command: $operation" ;;
 esac
 state=/var/lib/helix
-requested= package= package_headers= hostname= bind_ip= tls_mode=
+requested= package= package_headers= package_url= hostname= bind_ip= tls_mode=
 postgres_host= postgres_port= postgres_ca= postgres_passwords=
 check_only=false pull=false non_interactive=false
 while (( $# )); do
@@ -94,7 +98,11 @@ if [[ $operation == status ]]; then
     exit
 fi
 
-if [[ $operation == install ]]; then
+if [[ $operation == postgres ]]; then
+    [[ -z $hostname$bind_ip$tls_mode$postgres_host$postgres_port$postgres_ca$postgres_passwords ]] &&
+        ! $check_only && ! $pull && ! $non_interactive ||
+        die 'Use only --version, --package or --package-headers with helix postgres scripts.'
+elif [[ $operation == install ]]; then
     [[ -z $active ]] || die 'Helix is installed. Use helix update.'
     $check_only && die 'Use --check with helix update.'
 else
@@ -109,6 +117,12 @@ if [[ -n $pending ]]; then
         requested=$pending
     fi
 fi
+# The bootstrap ships a versioned CLI. First-install commands share its
+# default; updates still require an explicit release or the stable channel.
+if [[ -z $requested && -z $package && ( $operation == install || $operation == postgres ) ]]; then
+    requested=$(jq -er '.cliVersion' "$tool_dir/release-source.json")
+    [[ $requested =~ $helix_version_pattern ]] || die 'The CLI has no valid default version.'
+fi
 if [[ -n $requested && ! $requested =~ $helix_version_pattern ]]; then die 'Use a version in vMAJOR.MINOR.PATCH form.'; fi
 
 trusted_key=$tool_dir/release-public.pem
@@ -118,6 +132,10 @@ work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
 if [[ -z $package_headers && -f /etc/helix/package-headers ]]; then package_headers=/etc/helix/package-headers; fi
 resolve_release
+if [[ $operation == postgres ]]; then
+    export_postgres_scripts
+    exit
+fi
 printf 'Active release: %s\nSelected release: %s (signature verified)\n' "${active:-none}" "$selected"
 if $check_only; then
     if [[ $selected == "$active" ]]; then

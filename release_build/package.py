@@ -13,11 +13,12 @@ import subprocess
 import tarfile
 import tempfile
 
-from compose import PAYLOAD_FILES
+from compose import DISTRIBUTION, PAYLOAD_FILES
 
 
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 MAX_FILE = 4 * 1024 * 1024
+POSTGRES_FILES = ("create-roles.sql", "provision-identity.sql", "provision-platform.sql")
 
 
 def read_payload(directory):
@@ -39,6 +40,10 @@ def write_package(version, files, key, notes, output):
     )
     if not public_key.startswith("ED25519 Public-Key:"):
         raise ValueError("An Ed25519 release key is required.")
+
+    postgres = {name: (DISTRIBUTION / "postgres" / name).read_bytes() for name in POSTGRES_FILES}
+    if any(not data or len(data) > 65536 for data in postgres.values()):
+        raise ValueError("A PostgreSQL script is empty or exceeds 64 KiB.")
 
     target = output.resolve()
     with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
@@ -62,7 +67,11 @@ def write_package(version, files, key, notes, output):
         manifest.write_text(json.dumps({
             "version": version, "archive": archive.name, "sha256": digest,
             "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
+            # Provisioning inputs are signed separately from the application inventory.
+            "postgres": {name: hashlib.sha256(data).hexdigest() for name, data in postgres.items()},
         }, sort_keys=True) + "\n")
+        for name, data in postgres.items():
+            (staging / name).write_bytes(data)
         (staging / "release-notes.md").write_bytes(notes.read_bytes())
         subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", str(key),
                         "-in", str(manifest), "-out", str(staging / "release.json.sig")], check=True)

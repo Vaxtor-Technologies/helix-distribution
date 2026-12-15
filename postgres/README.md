@@ -1,6 +1,8 @@
 # Prepare local PostgreSQL
 
-Use a fresh PostgreSQL 18 instance with TLS. Run these files in order as the
+Use a fresh PostgreSQL 18 instance with TLS. After installing the CLI,
+run `sudo helix postgres scripts` to verify and save the SQL files for its
+release. From the directory it prints, run the files in order as the
 PostgreSQL administrator, with `psql -f`:
 
 1. `create-roles.sql` creates the shared service roles. Set passwords for
