@@ -24,8 +24,19 @@
 			}
 		}
 		handle_path /ingestion/* {
-			reverse_proxy platform-ingestion-api:8080 {
+			reverse_proxy {$HELIX_INGESTION_UPSTREAMS:platform-ingestion-api:8080} {
 				header_up X-Forwarded-Prefix /ingestion
+				# Check each replica independently. Retry connection failures, but do
+				# not replay a POST once a connection to an upstream was established.
+				health_uri /startup
+				health_interval 2s
+				health_timeout 1s
+				fail_duration 5s
+				max_fails 1
+				lb_try_duration 2s
+				lb_retry_match {
+					method GET HEAD
+				}
 			}
 		}
 		handle /grafana/* {

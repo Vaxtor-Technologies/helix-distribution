@@ -51,6 +51,18 @@ services:
       - /bin/sh
       - -ec
       - |
+        replicas=$$HELIX_INGESTION_REPLICAS
+        case "$$replicas" in
+          ''|0*|*[!0-9]*) echo 'HELIX_INGESTION_REPLICAS must be a positive decimal integer.' >&2; exit 1 ;;
+        esac
+        upstreams=
+        index=1
+        while [ "$$index" -le "$$replicas" ]; do
+          upstreams="$$upstreams $$HELIX_COMPOSE_PROJECT-platform-ingestion-api-$$index:8080"
+          index=$$((index + 1))
+        done
+        export HELIX_INGESTION_UPSTREAMS="$${upstreams# }"
+
         test -f /data/.helix-caddy-data || {
           echo 'HTTPS data is not initialized. Restore its backup or initialize a new installation.' >&2
           exit 1
@@ -72,6 +84,8 @@ services:
     environment:
       HELIX_CADDY_HOST: "${HELIX_PUBLIC_HOST:-helix.invalid}"
       HELIX_CADDY_TLS_MODE: "${HELIX_CADDY_TLS_MODE:-private}"
+      HELIX_COMPOSE_PROJECT: "${COMPOSE_PROJECT_NAME}"
+      HELIX_INGESTION_REPLICAS: "${HELIX_INGESTION_REPLICAS:-1}"
     ports:
       - "${HELIX_BIND_ADDRESS:?Set the host interface address}:80:80"
       - "${HELIX_BIND_ADDRESS:?Set the host interface address}:443:443"
@@ -338,6 +352,7 @@ services:
   platform-ingestion-api:
     <<: *postgres-client
     image: ${HELIX_PLATFORM_INGESTION_API_IMAGE:?Configure HELIX_PLATFORM_INGESTION_API_IMAGE}
+    scale: ${HELIX_INGESTION_REPLICAS:-1}
     healthcheck: *api-startup
     environment:
       <<: *otel-environment
