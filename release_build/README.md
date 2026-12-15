@@ -50,7 +50,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
   digests available. The job token is used within this project.
 
 Merge requests and default-branch pushes validate the packaged Compose without
-starting it. A protected version tag also builds the CLI archive and bootstrap,
+starting it. A protected version tag also builds the self-contained bootstrap,
 signs the release manifest, verifies the signature with the configured public
 key, uploads the application and CLI artifacts plus the three PostgreSQL
 scripts, and creates the GitLab Release. Publication is
@@ -70,8 +70,8 @@ The job does not deploy to a VM or promote the stable channel.
   manifest using OpenSSL 3. It publishes the PostgreSQL scripts separately
   and records their hashes in the signed manifest.
 - `build_cli.py`: package `helix`, its Bash modules and the trusted public key.
-  It turns `bootstrap.sh.in` into a bootstrap that verifies the CLI archive's
-  SHA-256 digest before installing it.
+  It embeds that archive in `bootstrap.sh` from `bootstrap.sh.in`. The
+  bootstrap verifies the archive's SHA-256 digest before installing it.
 - `publish.sh`: upload the outputs and link them in the GitLab Release using
   the job token.
 

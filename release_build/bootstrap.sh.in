@@ -4,7 +4,6 @@ set -euo pipefail
 umask 077
 
 die() { printf 'Helix bootstrap: %s\n' "$*" >&2; exit 1; }
-cli_url=@CLI_URL@
 cli_sha256=@CLI_SHA256@
 local_archive=
 case "${1:-}" in
@@ -14,7 +13,7 @@ case "${1:-}" in
     *) die 'Use --help for the supported options.' ;;
 esac
 (( EUID == 0 )) || die 'Run the bootstrap as root.'
-for tool in jq openssl tar gzip sha256sum flock docker curl stat sync; do
+for tool in jq openssl tar gzip sha256sum flock docker curl stat sync base64; do
     command -v "$tool" >/dev/null || die "Missing prerequisite: $tool"
 done
 
@@ -35,11 +34,10 @@ if [[ -n $local_archive ]]; then
     [[ -f $local_archive ]] || die 'The local CLI archive is missing.'
     head -c 2097153 -- "$local_archive" > "$work/cli.tar.gz"
 else
-    [[ $cli_url == https://* ]] || die 'This bootstrap is offline. Supply the CLI archive with --file.'
-    http=$(curl -q --proto '=https' --silent --show-error --fail --connect-timeout 10 --max-time 60 \
-        --max-filesize 2097152 --output "$work/cli.tar.gz" --write-out '%{http_code}' -- "$cli_url") ||
-        die 'Could not download the CLI archive.'
-    [[ $http == 200 ]] || die "Unexpected CLI download status: $http."
+    # Keep bootstrapping independent of registry access on the installation host.
+    base64 --decode > "$work/cli.tar.gz" <<'HELIX_CLI_ARCHIVE'
+@CLI_ARCHIVE@
+HELIX_CLI_ARCHIVE
 fi
 actual=$(sha256sum < "$work/cli.tar.gz")
 [[ ${actual%% *} == "$cli_sha256" ]] || die 'The CLI archive does not match the official bootstrap.'
@@ -63,4 +61,4 @@ link_dir=$(mktemp -d /usr/local/bin/.helix-link.XXXXXX)
 ln -s -- "$target/helix" "$link_dir/helix"
 mv -Tf -- "$link_dir/helix" "$launcher"
 rmdir -- "$link_dir"
-printf 'Helix administration tool installed. Run sudo helix install.\n'
+printf 'Helix administration tool installed. For a new host, run sudo helix postgres scripts.\n'

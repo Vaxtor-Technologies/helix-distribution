@@ -2,6 +2,7 @@
 """Assemble the Bash administration tool and its trusted Linux bootstrap."""
 
 import argparse
+import base64
 import gzip
 import hashlib
 import io
@@ -62,11 +63,15 @@ def build_cli(args):
                 entry.size = len(content)
                 entry.mode = mode
                 bundle.addfile(entry, io.BytesIO(content))
-        digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+        archive_bytes = archive.read_bytes()
+        if len(archive_bytes) > 2097152:
+            raise ValueError("The CLI archive exceeds the bootstrap size limit.")
+        digest = hashlib.sha256(archive_bytes).hexdigest()
         template = (root / "release_build/bootstrap.sh.in").read_text()
         bootstrap = staging / "bootstrap.sh"
-        bootstrap.write_text(template.replace("@CLI_URL@", shlex.quote(args.cli_url))
-                             .replace("@CLI_SHA256@", shlex.quote(digest)), newline="\n")
+        rendered = template.replace("@CLI_SHA256@", shlex.quote(digest))
+        bootstrap.write_text(rendered.replace("@CLI_ARCHIVE@", base64.encodebytes(archive_bytes).decode().rstrip("\n")),
+                             newline="\n")
         bootstrap.chmod(0o755)
         staging.rename(target)
 
@@ -77,7 +82,7 @@ def main():
     parser.add_argument("version")
     parser.add_argument("--key", required=True, type=Path, help="Trusted release public key")
     parser.add_argument("--output", required=True, type=Path)
-    for name in ("cli-url", "channel-url", "packages-url"):
+    for name in ("channel-url", "packages-url"):
         parser.add_argument(f"--{name}", type=https_url, default="")
     args = parser.parse_args()
     try:

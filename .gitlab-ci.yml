@@ -45,6 +45,6 @@ publish:
     - test -s "${HELIX_RELEASE_PUBLIC_KEY:?Configure the protected public key file variable}"
     - python3 -B release_build/package.py "$CI_COMMIT_TAG" --payload payload --key "$HELIX_RELEASE_PRIVATE_KEY" --notes release-notes.md --output application
     - openssl pkeyutl -verify -rawin -pubin -inkey "$HELIX_RELEASE_PUBLIC_KEY" -in application/release.json -sigfile application/release.json.sig
-    # GitLab packages can be private; download the CLI archive with the bootstrap as a pair.
+    # The bootstrap embeds the CLI archive; it is the only CLI download.
     - python3 -B release_build/build_cli.py "$CI_COMMIT_TAG" --key "$HELIX_RELEASE_PUBLIC_KEY" --packages-url "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/helix" --output cli
     - bash release_build/publish.sh application cli

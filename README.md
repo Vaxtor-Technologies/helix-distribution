@@ -9,16 +9,16 @@ replace only the web images and preserve the installation settings and CA.
 1. Prepare Bash, Docker Compose, OpenSSL 3, `jq`, GNU tar and coreutils,
    `gzip`, `curl`, `flock`, iproute2 and the PostgreSQL client tools.
    Install PostgreSQL locally.
-2. From the approved GitLab Release, download `bootstrap.sh` and
-   the matching `helix-cli-<version>.tar.gz` into a folder on the Linux
-   host. For private images, log Docker in with
+2. From the approved GitLab Release, download `bootstrap.sh` into a folder
+   on the Linux host. It contains the CLI for that version. For private
+   images, log Docker in with
    read-only registry access. For private package downloads, put the HTTP
    authorization header in `/etc/helix/package-headers`, owned by root with
    mode `0600`. These credentials are separate.
 3. From that folder, install the tool and obtain the scripts for its release:
 
    ```bash
-   sudo bash bootstrap.sh --file ./helix-cli-*.tar.gz
+   sudo bash bootstrap.sh
    sudo helix postgres scripts
    ```
 
@@ -37,7 +37,7 @@ path to the protected initial credentials file. In private HTTPS mode,
 export the public CA with `sudo helix ca > helix-root-ca.crt` and trust it on
 clients. Public mode requires a hostname and ingress reachable for ACME.
 
-For an offline host, bring the bootstrap and CLI archive, the signed
+For an offline host, bring the self-contained bootstrap, the signed
 application package with its three SQL files, and all images at their
 recorded digests. Pass `--package DIR` to both `sudo helix postgres scripts`
 and `sudo helix install`, using the directory that holds the signed files.
