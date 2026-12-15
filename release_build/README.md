@@ -70,6 +70,12 @@ in the repository as the channel's history.
 
 A push to the protected default branch publishes `/install` and
 `/channels/stable.json`. Use the HTTPS URL under **Deploy > Pages**.
+If GitLab provides an HTTP `CI_PAGES_URL` but the site is already served
+over HTTPS by a proxy or a custom domain, set the project CI/CD variable
+`HELIX_PAGES_URL` to that working HTTPS base URL, without `/install` or
+`/channels/stable.json`. The Pages job and future CLI builds use the same
+override. If the site has no working HTTPS endpoint, ask the instance
+administrator to enable HTTPS before publishing the installer.
 The installer reads only the version from the channel and downloads the
 bootstrap from the private package registry. The channel has no version
 until the first promotion; `install --version` works with a published version.

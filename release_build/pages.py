@@ -44,12 +44,19 @@ def verify_release(project, packages, version, headers):
 
 
 def build():
-    pages_url = os.environ["CI_PAGES_URL"].rstrip("/")
-    project = f'{os.environ["CI_API_V4_URL"]}/projects/{os.environ["CI_PROJECT_ID"]}'
-    if not pages_url.startswith("https://") or not project.startswith("https://"):
-        raise ValueError("Both GitLab Pages and the GitLab API must use HTTPS.")
+    api_url = os.environ["CI_API_V4_URL"].rstrip("/")
+    if not api_url.startswith("https://"):
+        raise ValueError("CI_API_V4_URL must use HTTPS to send the GitLab job token.")
+    public_url = os.environ.get("HELIX_PAGES_URL")
+    pages_url = (public_url or os.environ.get("CI_PAGES_URL", "")).rstrip("/")
+    if not pages_url.startswith("https://"):
+        if public_url:
+            raise ValueError("HELIX_PAGES_URL must be the externally reachable HTTPS Pages URL.")
+        raise ValueError("CI_PAGES_URL is unavailable or not HTTPS. Enable HTTPS for Pages, or set "
+                         "HELIX_PAGES_URL to the existing externally reachable HTTPS Pages URL.")
     if os.environ.get("CI_COMMIT_REF_PROTECTED") != "true":
         raise ValueError("Pages publication requires a protected ref.")
+    project = f'{api_url}/projects/{os.environ["CI_PROJECT_ID"]}'
     packages = f"{project}/packages/generic/helix"
     version = stable_version()
     if version:

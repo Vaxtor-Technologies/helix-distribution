@@ -49,8 +49,9 @@ publish:
     # The bootstrap embeds the CLI archive; it is the only CLI download.
     - |
       set --
-      case "${CI_PAGES_URL:-}" in
-        https://*) set -- --channel-url "${CI_PAGES_URL%/}/channels/stable.json" ;;
+      pages_url=${HELIX_PAGES_URL:-${CI_PAGES_URL:-}}
+      case "$pages_url" in
+        https://*) set -- --channel-url "${pages_url%/}/channels/stable.json" ;;
       esac
       python3 -B release_build/build_cli.py "$CI_COMMIT_TAG" --key "$HELIX_RELEASE_PUBLIC_KEY" \
         --packages-url "$CI_API_V4_URL/projects/$CI_PROJECT_ID/packages/generic/helix" --output cli "$@"
