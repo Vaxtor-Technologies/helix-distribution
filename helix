@@ -12,7 +12,7 @@ Usage:
   sudo helix update [--version X.Y.Z | --package DIR] [--check]
   sudo helix status
   sudo helix ca
-  helix version
+  helix version | helix --version
 
 Versions: --version accepts X.Y.Z or vX.Y.Z.
 First install: --hostname NAME --bind-ip IPV4 --tls private|public
@@ -35,6 +35,7 @@ case "$operation" in
     postgres)
         [[ ${2:-} == scripts ]] || die 'Use helix postgres scripts.'
         shift 2 ;;
+    --version) operation=version; shift ;;
     version|install|update|status|ca) shift ;;
     *) usage >&2; die "Unknown command: $operation" ;;
 esac
