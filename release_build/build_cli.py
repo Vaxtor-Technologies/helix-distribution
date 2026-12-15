@@ -21,6 +21,7 @@ FILES = (
     "helix", "runtime/apply-release.sh", "runtime/https.sh",
     "runtime/release-manifest.sh", "runtime/download.sh", "runtime/release-source.sh",
     "runtime/operator-setup.sh", "runtime/initial-config.sh", "runtime/postgres-prepare.sh",
+    "runtime/postgres-connection.sh", "runtime/postgres-tls.sh",
 )
 
 

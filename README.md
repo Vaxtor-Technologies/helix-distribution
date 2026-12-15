@@ -57,7 +57,22 @@ directory with the signed release and its three SQL files. Add `--pull`
 to the install command to pull private images using Docker's login.
 On an offline host, load the images by digest first and omit `--pull`.
 
-## Check and apply an update
+## Update the Helix CLI
+
+```bash
+helix --version
+sudo helix self-update --check
+sudo helix self-update
+helix --version
+```
+
+`self-update` checks the stable channel, verifies the signed release
+manifest and installs a newer CLI only after verifying the bootstrap
+against the manifest. It leaves the running application and its data
+unchanged. If the installed CLI does not have `self-update` or a stable
+channel URL, install a current CLI using the Pages installer above.
+
+## Check and apply an application update
 
 ```bash
 sudo helix update --check --version v1.0.1

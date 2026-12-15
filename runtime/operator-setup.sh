@@ -34,12 +34,25 @@ read_postgres_passwords() {
 }
 
 prepare_setup() {
-    local default_port=5432 app_password migrator_password
+    local default_port=5432 app_password migrator_password prepared_address prepared_host prepared_ca
     if [[ -z $postgres_passwords && ( -e $state/postgres-passwords.json || -L $state/postgres-passwords.json ) ]]; then
         postgres_passwords=$state/postgres-passwords.json
         read_postgres_passwords "$postgres_passwords"
         default_port=$(jq -er 'select(.phase == "complete") | .port | strings' "$postgres_passwords") ||
             die 'Local PostgreSQL preparation is not complete. Retry helix postgres prepare.'
+        if jq -e '.tls != null' "$postgres_passwords" >/dev/null; then
+            jq -e '.tls.ready == true' "$postgres_passwords" >/dev/null ||
+                die 'Local PostgreSQL TLS preparation is not complete. Retry helix postgres prepare.'
+            prepared_address=$(jq -er '.tls.address | strings' "$postgres_passwords")
+            prepared_host=$(jq -er '.tls.host | strings' "$postgres_passwords")
+            prepared_ca=$(jq -er '.tls.ca | strings' "$postgres_passwords")
+            [[ -z $bind_ip || $bind_ip == "$prepared_address" ]] &&
+                [[ -z $postgres_port || $postgres_port == "$default_port" ]] &&
+                [[ -z $postgres_host || $postgres_host == "$prepared_host" ]] &&
+                [[ -z $postgres_ca || $postgres_ca == "$prepared_ca" ]] ||
+                die 'Explicit PostgreSQL settings do not match the prepared cluster. Use --postgres-passwords for a DBA-managed setup.'
+            bind_ip=$prepared_address postgres_host=$prepared_host postgres_port=$default_port postgres_ca=$prepared_ca
+        fi
     elif [[ -n $postgres_passwords ]]; then
         read_postgres_passwords "$postgres_passwords"
     fi

@@ -9,9 +9,10 @@ usage() {
 Usage:
   sudo helix postgres scripts [--version X.Y.Z | --package DIR]
   sudo helix postgres prepare [--version X.Y.Z | --package DIR]
-                              [--postgres-port PORT] [--postgres-passwords FILE]
+                              [--bind-ip IPV4] [--postgres-port PORT] [--postgres-passwords FILE]
   sudo helix install [--version X.Y.Z | --package DIR] [--non-interactive]
   sudo helix update [--version X.Y.Z | --package DIR] [--check]
+  sudo helix self-update [--check]
   sudo helix status
   sudo helix ca
   helix version | helix --version
@@ -30,6 +31,8 @@ source "$tool_dir/runtime/release-manifest.sh"
 source "$tool_dir/runtime/download.sh"
 source "$tool_dir/runtime/release-source.sh"
 source "$tool_dir/runtime/operator-setup.sh"
+source "$tool_dir/runtime/postgres-connection.sh"
+source "$tool_dir/runtime/postgres-tls.sh"
 source "$tool_dir/runtime/postgres-prepare.sh"
 
 operation=${1:-help}
@@ -41,7 +44,7 @@ case "$operation" in
             die 'Use helix postgres scripts or helix postgres prepare.'
         shift 2 ;;
     --version) operation=version; shift ;;
-    version|install|update|status|ca) shift ;;
+    version|install|update|self-update|status|ca) shift ;;
     *) usage >&2; die "Unknown command: $operation" ;;
 esac
 state=/var/lib/helix
@@ -84,7 +87,7 @@ if [[ $operation == ca ]]; then
     exit
 fi
 active= pending= phase=
-if [[ -f $state/deployment.json ]]; then
+if [[ $operation != self-update && -f $state/deployment.json ]]; then
     active=$(jq -er '.active // ""' "$state/deployment.json")
     pending=$(jq -er '.pending // ""' "$state/deployment.json")
     phase=$(jq -er '.phase // ""' "$state/deployment.json")
@@ -109,12 +112,15 @@ if [[ $operation == status ]]; then
     exit
 fi
 
-if [[ $operation == postgres ]]; then
-    [[ -z $hostname$bind_ip$tls_mode$postgres_host$postgres_ca ]] &&
+if [[ $operation == self-update ]]; then
+    [[ -z $requested$package$package_headers$hostname$bind_ip$tls_mode$postgres_host$postgres_port$postgres_ca$postgres_passwords ]] &&
+        ! $pull && ! $non_interactive || die 'Use only --check with helix self-update.'
+elif [[ $operation == postgres ]]; then
+    [[ -z $hostname$tls_mode$postgres_host$postgres_ca ]] &&
         ! $check_only && ! $pull && ! $non_interactive ||
         die 'Unsupported option for helix postgres.'
-    if [[ $postgres_action == scripts && -n $postgres_port$postgres_passwords ]]; then
-        die 'Use --postgres-port or --postgres-passwords only with helix postgres prepare or install.'
+    if [[ $postgres_action == scripts && -n $bind_ip$postgres_port$postgres_passwords ]]; then
+        die 'Use --bind-ip, --postgres-port or --postgres-passwords only with helix postgres prepare or install.'
     fi
 elif [[ $operation == install ]]; then
     [[ -z $active ]] || die 'Helix is installed. Use helix update.'
@@ -144,6 +150,10 @@ for dependency in curl openssl; do command -v "$dependency" >/dev/null || die "M
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
 resolve_release
+if [[ $operation == self-update ]]; then
+    self_update
+    exit
+fi
 if [[ $operation == postgres ]]; then
     verify_postgres_scripts
     if [[ $postgres_action == prepare ]]; then

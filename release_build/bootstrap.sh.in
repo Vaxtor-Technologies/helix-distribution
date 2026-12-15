@@ -5,9 +5,10 @@ umask 077
 
 die() { printf 'Helix bootstrap: %s\n' "$*" >&2; exit 1; }
 cli_sha256=@CLI_SHA256@
-local_archive=
+local_archive= upgrade_from=
 case "${1:-}" in
     --file) (( $# == 2 )) || die 'Use --file with a CLI archive.'; local_archive=$2 ;;
+    --upgrade-from) (( $# == 2 )) && [[ -n $2 ]] || die 'Missing active CLI path.'; upgrade_from=$2 ;;
     -h|--help) printf 'Usage: sudo bash bootstrap.sh [--file HELIX_CLI_ARCHIVE]\n'; exit ;;
     '') ;;
     *) die 'Use --help for the supported options.' ;;
@@ -27,6 +28,10 @@ else
 fi
 exec 9>/run/lock/helix-cli-bootstrap.lock
 flock -xn 9 || die 'The Helix CLI is being installed by another process.'
+if [[ -n $upgrade_from ]]; then
+    [[ -L $launcher && $(readlink -- "$launcher") == "$upgrade_from" ]] ||
+        die 'The active CLI changed or this CLI was not installed by the bootstrap. Run helix self-update again from the active CLI.'
+fi
 work=$(mktemp -d "$base/.bootstrap.XXXXXX")
 trap 'rm -r -- "$work"' EXIT
 

@@ -121,9 +121,9 @@ The Pages deployment reports its URL after the first stable release.
 
 After validating a pre-release in the lab, open it in **Releases**, choose
 **Edit**, clear **This is a pre-release**, and save. This promotes the same
-assets without rebuilding, resigning, or creating another tag. Publishing
-a stable release or promoting a pre-release triggers Pages. A push to
-`main` does not deploy Pages.
+assets without rebuilding, resigning, or creating another tag. Pages listens
+for GitHub's `released` event, which the promotion emits. Editing release
+notes or pushing to `main` does not deploy Pages.
 
 Pages selects the highest published stable version in numeric order,
 regardless of the GitHub **Latest** badge. It builds `/install` from that
@@ -138,12 +138,13 @@ installer and stable channel** from **Actions** on `main`.
   four Platform receipts and explicit Web UI and Admin UI digests.
 - `compose.py` and `verify_compose.py`: stage the allowlisted files, then
   check the resolved inventory, shared network and published ports.
-- `package.py`: create the application archive, release notes and signed
-  manifest using OpenSSL 3. It publishes the PostgreSQL scripts separately
-  and records their hashes in the signed manifest.
 - `build_cli.py`: package `helix`, its Bash modules and the trusted public key.
   It embeds that archive in `bootstrap.sh` from `bootstrap.sh.in`. The
   bootstrap verifies the archive's SHA-256 digest before installing it.
+- `package.py`: take the generated `bootstrap.sh` and build the application
+  archive and signed manifest using OpenSSL 3. The manifest includes the
+  bootstrap digest for CLI self-updates and the hashes of the PostgreSQL
+  scripts published as separate assets.
 - `publish.sh`: publish the outputs as GitHub Release assets using `GITHUB_TOKEN`.
 
 For a local build check, from the distribution root with Python 3.11+ and

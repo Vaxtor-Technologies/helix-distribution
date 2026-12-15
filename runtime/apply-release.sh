@@ -8,6 +8,7 @@ die() { printf 'Helix: %s\n' "$*" >&2; exit 1; }
 tool_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$tool_dir/release-manifest.sh"
 source "$tool_dir/https.sh"
+source "$tool_dir/postgres-connection.sh"
 usage() {
     printf 'Usage: sudo bash %s --package DIR --key PUBLIC_PEM [--state DIR] [--pull] [--expect-version VERSION]\n' "$0"
 }

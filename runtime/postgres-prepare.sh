@@ -14,13 +14,11 @@ save_postgres_preparation() {
 prepare_local_postgres() {
     local tool database version cluster marker phase role_count owned_roles database_count owner create_database
     local app_password migrator_password saved_app saved_migrator
-    local credentials=$state/postgres-passwords.json port=${postgres_port:-5432}
-    for tool in psql runuser setsid flock sync; do
+    local credentials=$state/postgres-passwords.json port=$postgres_port address=$bind_ip
+    local config config_dir cluster_name managed shared_databases
+    for tool in psql runuser setsid flock sync ip pg_lsclusters pg_ctlcluster; do
         command -v "$tool" >/dev/null || die "Missing prerequisite: $tool"
     done
-    [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) ||
-        die 'Select a local PostgreSQL port between 1 and 65535.'
-
     [[ ! -L $state ]] || die 'The state directory cannot be a symbolic link.'
     mkdir -p -- "$state"
     [[ $(stat -c '%u:%a' -- "$state") == 0:700 ]] || die 'The state directory must be root-owned with mode 0700.'
@@ -29,14 +27,41 @@ prepare_local_postgres() {
     [[ ! -e $state/deployment.json && ! -e $state/configuration/installation.env && ! -e $state/installation.env ]] ||
         die 'PostgreSQL preparation is only for a fresh Helix installation.'
 
+    if [[ -e $credentials || -L $credentials ]]; then
+        read_postgres_passwords "$credentials"
+        [[ -n $port ]] || port=$(jq -er '.port | strings' "$credentials")
+        [[ -n $address ]] || address=$(jq -r '.tls.address // empty' "$credentials")
+    elif [[ -z $port ]]; then
+        port=$(pg_lsclusters --no-header 18 | awk '$1 == 18 && $4 == "online" && $5 == "postgres" {print $3}')
+    fi
+    [[ $port =~ ^[1-9][0-9]{0,4}$ ]] && (( port <= 65535 )) ||
+        die 'Could not select one online PostgreSQL 18 cluster. Use --postgres-port PORT.'
+    [[ -n $address ]] || address=$(detect_interface_address)
+    [[ $address =~ ^[0-9.]+$ ]] && ip -j -4 address show scope global |
+        jq -e --arg address "$address" 'any(.[] | .addr_info[]; .local == $address)' >/dev/null ||
+        die 'Could not select a VM IPv4 address. Use --bind-ip IPV4 with a local interface address.'
+    [[ $address != 172.30.110.* ]] || die 'The VM interface conflicts with the Helix Docker subnet.'
+
     local -a psql_local=(runuser -u postgres -- env -i "PATH=$PATH" LC_ALL=C
         'PGOPTIONS=-c password_encryption=scram-sha-256' psql -X -w -v ON_ERROR_STOP=1
         -h /var/run/postgresql -p "$port" -d postgres)
-    version=$("${psql_local[@]}" -Atqc 'SHOW server_version_num') ||
-        die 'Could not connect as postgres on the local PostgreSQL Unix socket.'
+    if ! version=$("${psql_local[@]}" -Atqc 'SHOW server_version_num'); then
+        [[ -f $credentials ]] && recover_postgres_config ||
+            die 'Could not connect as postgres on the local PostgreSQL Unix socket.'
+        version=$("${psql_local[@]}" -Atqc 'SHOW server_version_num')
+    fi
     [[ $version =~ ^18[0-9]{4}$ ]] || die 'Automatic preparation requires PostgreSQL 18.'
     cluster=$("${psql_local[@]}" -Atqc 'SELECT system_identifier FROM pg_control_system()')
     [[ $cluster =~ ^[0-9]+$ ]] || die 'Could not identify the local PostgreSQL cluster.'
+    config=$("${psql_local[@]}" -Atqc 'SHOW config_file')
+    [[ $config =~ ^/etc/postgresql/18/([a-zA-Z0-9_-]+)/postgresql\.conf$ && -f $config && ! -L $config ]] ||
+        die 'Automatic TLS requires an Ubuntu PostgreSQL 18 cluster with a regular postgresql.conf. Use the DBA-managed setup.'
+    cluster_name=${BASH_REMATCH[1]}
+    config_dir=${config%/*}
+    managed=$config_dir/helix
+    shared_databases=$("${psql_local[@]}" -Atqc \
+        "SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', 'identity', 'platform')")
+    [[ $shared_databases == 0 ]] || die 'Automatic TLS requires a dedicated PostgreSQL cluster. Use the DBA-managed setup.'
 
     # Check that the signed scripts support safe retries before changing the cluster.
     for database in identity platform; do
@@ -57,6 +82,9 @@ prepare_local_postgres() {
         phase=$(jq -er '.phase' "$credentials")
         jq -e --arg version "$selected" '.phase == "complete" or .version == $version' "$credentials" >/dev/null ||
             die 'Retry PostgreSQL preparation with the release that started it.'
+        jq -e --arg config "$config" --arg address "$address" \
+            '.tls == null or (.tls.config == $config and .tls.address == $address)' "$credentials" >/dev/null ||
+            die 'Saved PostgreSQL TLS preparation does not match the cluster configuration or VM address.'
         if [[ -n $postgres_passwords ]]; then
             saved_app=$app_password saved_migrator=$migrator_password
             read_postgres_passwords "$postgres_passwords"
@@ -66,6 +94,8 @@ prepare_local_postgres() {
     else
         [[ $role_count == 0 && $database_count == 0 ]] ||
             die 'Existing Helix roles or databases were not created by this preparation. Use the existing DBA-managed setup.'
+        [[ ! -e $managed && ! -L $managed ]] || die 'An unmanaged PostgreSQL TLS directory already exists.'
+        check_local_postgres_config
         if [[ -n $postgres_passwords ]]; then
             read_postgres_passwords "$postgres_passwords"
         else
@@ -79,6 +109,13 @@ prepare_local_postgres() {
             save_postgres_preparation -Rn --arg cluster "$cluster" --arg port "$port" \
                 --arg marker "$marker" --arg version "$selected" \
                 '[inputs] | {app:.[0], migrator:.[1], $cluster, $port, $marker, $version, phase:"roles"}'
+    fi
+
+    if [[ ! -e $managed && ! -L $managed ]]; then
+        check_local_postgres_config
+    elif [[ ! -d $managed || -L $managed || $(stat -c '%u:%a' -- "$managed") != 0:750 ||
+        $(<"$managed/owner") != "$marker"$'\n'"$address" ]]; then
+        die 'Existing PostgreSQL TLS files do not match this preparation or VM address.'
     fi
 
     if [[ $phase == roles && $role_count == 0 && $database_count == 0 ]]; then
@@ -129,5 +166,9 @@ prepare_local_postgres() {
             [[ $owner == helix_migrator ]] || die "The prepared $database database is missing or has an unexpected owner."
         fi
     done
-    printf 'PostgreSQL databases prepared: identity and platform.\nCredentials file: %s\n' "$credentials"
+    save_postgres_preparation --arg config "$config" --arg address "$address" \
+        --arg host "$postgres_tls_hostname" --arg ca "$managed/ca.crt" \
+        '.tls //= {$config, $address, $host, $ca, ready:false}' < "$credentials"
+    configure_postgres_tls
+    printf 'PostgreSQL databases prepared: identity and platform. TLS verified.\nCredentials file: %s\n' "$credentials"
 }

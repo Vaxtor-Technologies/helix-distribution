@@ -69,11 +69,6 @@ jobs:
           printf '%s\n' "$HELIX_RELEASE_PRIVATE_KEY" > "$keys/private.pem"
           printf '%s\n' "$HELIX_RELEASE_PUBLIC_KEY" > "$keys/public.pem"
           unset HELIX_RELEASE_PRIVATE_KEY HELIX_RELEASE_PUBLIC_KEY
-          python3 -B release_build/compose.py --images images.json --output payload
-          python3 -B release_build/package.py "$GITHUB_REF_NAME" --payload payload \
-            --key "$keys/private.pem" --notes release-notes.md --output application
-          openssl pkeyutl -verify -rawin -pubin -inkey "$keys/public.pem" \
-            -in application/release.json -sigfile application/release.json.sig
           channel=()
           if [[ -n $HELIX_PAGES_URL ]]; then
             channel=(--channel-url "${HELIX_PAGES_URL%/}/channels/stable.json")
@@ -81,7 +76,12 @@ jobs:
           python3 -B release_build/build_cli.py "$GITHUB_REF_NAME" --key "$keys/public.pem" \
             --packages-url "https://github.com/$GITHUB_REPOSITORY/releases/download" \
             --output cli "${channel[@]}"
+          python3 -B release_build/compose.py --images images.json --output payload
+          python3 -B release_build/package.py "$GITHUB_REF_NAME" --payload payload \
+            --key "$keys/private.pem" --notes release-notes.md --bootstrap cli/bootstrap.sh --output application
+          openssl pkeyutl -verify -rawin -pubin -inkey "$keys/public.pem" \
+            -in application/release.json -sigfile application/release.json.sig
       - name: Publish the verified release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash release_build/publish.sh application cli
+        run: bash release_build/publish.sh application

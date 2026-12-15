@@ -25,10 +25,33 @@ resolve_release() {
     download_https "$package_url/release.json.sig" "$package/release.json.sig" 16384 "$package_headers"
     selected=$(verify_release_manifest "$package" "$trusted_key") || die 'Invalid downloaded release signature or metadata.'
     [[ $selected == "$requested" ]] || die 'The signed release does not match the requested version.'
-    if [[ $operation != postgres ]] && ! $check_only; then
+    if [[ $operation != postgres && $operation != self-update ]] && ! $check_only; then
         download_https "$package_url/helix-$selected.tar.gz" "$package/helix-$selected.tar.gz" 16777216 "$package_headers"
         pull=true
     fi
+}
+
+self_update() {
+    local installed expected actual
+    installed=$(jq -er '.cliVersion | strings' "$tool_dir/release-source.json")
+    [[ $installed =~ $helix_version_pattern ]] || die 'The current CLI version is invalid.'
+    printf 'Installed CLI: %s\nStable CLI: %s (signature verified)\n' "$installed" "$selected"
+    if [[ $selected == "$installed" ]]; then
+        printf 'The Helix CLI is already up to date.\n'
+        return
+    fi
+    [[ $(printf '%s\n' "$installed" "$selected" | sort -V | head -n 1) == "$installed" ]] ||
+        die 'The stable CLI is older than the installed version. No changes were made.'
+    expected=$(jq -er '.bootstrap.sha256 | strings | select(test("\\A[a-f0-9]{64}\\z"))' "$package/release.json") ||
+        die 'The selected release has no signed bootstrap digest. Install it manually from GitHub Releases.'
+    if $check_only; then
+        printf 'A newer Helix CLI is available. Run sudo helix self-update to install it.\n'
+        return
+    fi
+    download_https "$package_url/bootstrap.sh" "$work/bootstrap.sh" 4194304 ''
+    actual=$(sha256sum < "$work/bootstrap.sh")
+    [[ ${actual%% *} == "$expected" ]] || die 'The CLI bootstrap does not match the signed digest.'
+    bash -- "$work/bootstrap.sh" --upgrade-from "$tool_dir/helix"
 }
 
 postgres_scripts=(create-roles.sql provision-identity.sql provision-platform.sql)

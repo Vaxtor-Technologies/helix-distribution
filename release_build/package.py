@@ -32,7 +32,7 @@ def read_payload(directory):
     return files
 
 
-def write_package(version, files, key, notes, output):
+def write_package(version, files, key, notes, bootstrap, output):
     if any(not data or len(data) > MAX_FILE for data in files.values()):
         raise ValueError("An input file is empty or exceeds the package size limit.")
     public_key = subprocess.check_output(
@@ -44,6 +44,11 @@ def write_package(version, files, key, notes, output):
     postgres = {name: (DISTRIBUTION / "postgres" / name).read_bytes() for name in POSTGRES_FILES}
     if any(not data or len(data) > 65536 for data in postgres.values()):
         raise ValueError("A PostgreSQL script is empty or exceeds 64 KiB.")
+
+    with bootstrap.open("rb") as stream:
+        bootstrap_bytes = stream.read(MAX_FILE + 1)
+    if not bootstrap_bytes or len(bootstrap_bytes) > MAX_FILE:
+        raise ValueError("The CLI bootstrap is empty or exceeds the installer size limit.")
 
     target = output.resolve()
     with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
@@ -66,10 +71,12 @@ def write_package(version, files, key, notes, output):
         manifest = staging / "release.json"
         manifest.write_text(json.dumps({
             "version": version, "archive": archive.name, "sha256": digest,
+            "bootstrap": {"sha256": hashlib.sha256(bootstrap_bytes).hexdigest()},
             "files": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()},
             # Provisioning inputs are signed separately from the application inventory.
             "postgres": {name: hashlib.sha256(data).hexdigest() for name, data in postgres.items()},
         }, sort_keys=True) + "\n")
+        (staging / "bootstrap.sh").write_bytes(bootstrap_bytes)
         for name, data in postgres.items():
             (staging / name).write_bytes(data)
         (staging / "release-notes.md").write_bytes(notes.read_bytes())
@@ -84,14 +91,14 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
-    for name in ("payload", "key", "notes", "output"):
+    for name in ("payload", "key", "notes", "bootstrap", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     args = parser.parse_args()
     try:
         if not VERSION.fullmatch(args.version):
             raise ValueError("Use a version in vMAJOR.MINOR.PATCH form.")
         files = read_payload(args.payload.resolve())
-        write_package(args.version, files, args.key, args.notes, args.output)
+        write_package(args.version, files, args.key, args.notes, args.bootstrap, args.output)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Helix package: {error}\n")
 

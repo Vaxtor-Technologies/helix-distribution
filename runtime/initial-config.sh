@@ -29,7 +29,7 @@ initialize_configuration() {
     ip -j -4 address show scope global | jq -e --arg address "$address" '
         any(.[] | .addr_info[]; .local == $address)
     ' >/dev/null || die 'The bind address must belong to this Linux host.'
-    check_initial_databases "$inputs/postgres-ca.crt" "$address" "$postgres_host" "$postgres_port" \
+    check_initial_databases "$scratch" "$inputs/postgres-ca.crt" "$address" "$postgres_host" "$postgres_port" \
         "$app_password" "$migrator_password"
 
     read -r web_client < /proc/sys/kernel/random/uuid
@@ -82,27 +82,4 @@ initialize_configuration() {
     chmod 0600 -- "$staged/installation.env" "$staged/initial-credentials.txt"
     mv -T -- "$staged" "$destination"
     sync -f "$state"
-}
-
-check_initial_databases() {
-    local ca=$1 address=$2 hostname=$3 port=$4 app_password=$5 migrator_password=$6
-    local credentials=$scratch/postgres.pgpass database role empty
-    {
-        printf '%s:%s:*:helix_app:%s\n' "$hostname" "$port" "$app_password"
-        printf '%s:%s:*:helix_migrator:%s\n' "$hostname" "$port" "$migrator_password"
-    } > "$credentials"
-    chmod 0600 -- "$credentials"
-    for database in identity platform; do
-        for role in helix_app helix_migrator; do
-            empty=$(env -i "PATH=$PATH" "PGPASSFILE=$credentials" "PGHOST=$hostname" "PGHOSTADDR=$address" \
-                "PGPORT=$port" PGSSLMODE=verify-full "PGSSLROOTCERT=$ca" PGCONNECT_TIMEOUT=5 \
-                psql -X -w -A -t -v ON_ERROR_STOP=1 -d "$database" -U "$role" \
-                -c "SELECT NOT EXISTS (
-                    SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                    WHERE c.relkind IN ('r','p','m','v','S','f') AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
-                );") || die "Could not verify local PostgreSQL access for $role to $database."
-            [[ $empty == t ]] || die "Initial installation requires a fresh $database database."
-        done
-    done
-    rm -- "$credentials"
 }

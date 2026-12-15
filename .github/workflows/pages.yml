@@ -2,7 +2,7 @@ name: Publish the installer and stable channel
 
 on:
   release:
-    types: [published, released, edited]
+    types: [released]
   workflow_dispatch:
 
 permissions:
