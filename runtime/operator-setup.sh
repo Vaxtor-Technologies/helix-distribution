@@ -1,4 +1,4 @@
-# Collect the initial operator inputs in a protected temporary directory.
+# Collect the initial installation inputs in a protected temporary directory.
 ask() {
     local field=$1 prompt=$2 default=${3:-} value
     [[ -z ${!field} ]] || return 0

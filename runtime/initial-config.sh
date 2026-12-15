@@ -1,4 +1,4 @@
-# Called by install-release.sh after verifying the package and locking the host.
+# Called after verifying the release and locking the installation.
 initialize_configuration() {
     local inputs=$1 release=$2 destination=$3
     local staged=$scratch/configuration templates=$release/auth/bootstrap

@@ -14,15 +14,15 @@ DIGEST = re.compile(r"[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}")
 IMAGE_LINE = re.compile(r"^  ([a-z0-9-]+):\n(?:(?!^  [^\s]).*\n)*?    image: [^\n]+", re.MULTILINE)
 APP_FILES = (
     "docker-compose.yaml", "auth/api/appsettings.Production.json",
-    "auth/database-seeder/appsettings.Production.json", "web-ui/environment.json",
-    "web-ui-admin/environment.json", "observability/grafana/dashboards/helix-core.json",
+    "auth/database-seeder/appsettings.Production.json", "config/web-ui/environment.json",
+    "config/web-ui-admin/environment.json", "observability/grafana/dashboards/helix-core.json",
     "observability/grafana/provisioning/dashboards/dashboards.yaml",
     "observability/grafana/provisioning/datasources/datasources.yaml",
     "observability/loki.yaml", "observability/otel-collector.yaml",
     "observability/prometheus.yaml", "observability/tempo.yaml",
 )
 HTTPS_FILES = (
-    "install-https.sh", "compose.caddy.yaml", "caddy/Caddyfile", "caddy/routes.caddy",
+    "caddy/Caddyfile", "caddy/routes.caddy",
     "caddy/tls/private.caddy", "caddy/tls/public.caddy",
 )
 AUTH_TEMPLATES = (
@@ -45,6 +45,8 @@ def release_files(inventory):
         raise ValueError("The digest inventory must cover every application Compose service exactly once.")
     if any(not isinstance(image, str) or not DIGEST.fullmatch(image) for image in images.values()):
         raise ValueError("All application and third-party images must use SHA-256 digest references.")
+    if images["platform-media-init"] != images["platform-ingestion-api"]:
+        raise ValueError("The Platform media initializer must reuse the ingestion API image.")
 
     files["docker-compose.yaml"] = IMAGE_LINE.sub(replace_image, compose).encode()
     files["images.json"] = json.dumps(images, sort_keys=True).encode()

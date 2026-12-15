@@ -1,0 +1,82 @@
+# Build and publish a release
+
+`images.json` at the repository root pins every Compose service to a digest.
+Change it and `release-notes.md` in the release commit. The current inventory
+uses the application images from Platform pipeline `265904`, the web
+pipelines `265890` and `265891`, and the `0.4.8` solution images for Auth and
+NATS Stream Manager. Use one successful pipeline for all four Platform images.
+
+## Create the release signing key once
+
+Use the same Ed25519 key pair for pilot and production releases in this
+distribution. Existing installations trust the public key shipped with their
+CLI. Reuse an existing authorized pair; changing it requires a planned
+rotation. Keep a recoverable copy of the private key in the approved secret
+store. This key is independent of each installation's HTTPS CA.
+
+To create the first pair, use **Windows PowerShell** on an authorized
+workstation with OpenSSL on `PATH`. Open the terminal in a private folder
+outside the repository. OpenSSL writes both PEM files to that folder.
+
+```powershell
+if ((Test-Path helix-release-private.pem) -or (Test-Path helix-release-public.pem)) {
+    throw 'A signing key file already exists in this folder.'
+}
+openssl genpkey -algorithm ED25519 -out helix-release-private.pem
+if ($LASTEXITCODE -ne 0) { throw 'Private key generation failed.' }
+openssl pkey -in helix-release-private.pem -pubout -out helix-release-public.pem
+if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
+```
+
+## GitLab
+
+- In **Settings > Repository > Protected tags**, protect `v*` and let only
+  the release maintainers create matching tags. Tag a commit reachable
+  from the default branch with a version such as `v1.0.0`.
+- In **Operate > Environments**, create `distribution-release` if it does
+  not exist. Leave the external URL empty; this environment scopes access
+  to the signing variables.
+- In **Settings > CI/CD > Variables**, create `HELIX_RELEASE_PRIVATE_KEY`
+  from `helix-release-private.pem` and `HELIX_RELEASE_PUBLIC_KEY` from
+  `helix-release-public.pem`. Use type **File**, enable **Protect variable**,
+  set the environment scope to `distribution-release`, and disable variable
+  expansion. Set **Visibility** to **Visible**: GitLab masking requires a
+  single line without whitespace, and PEM values contain line breaks.
+  Paste the complete PEM, including its `BEGIN` and `END` lines,
+  into each value. The publication job receives the file paths. It signs
+  with the private key and ships only the public key in the CLI.
+- Enable Generic Packages and Releases for the project. Disable duplicate
+  uploads for generic package versions, and keep published versions and image
+  digests available. The job token is used within this project.
+
+Merge requests and default-branch pushes validate the packaged Compose without
+starting it. A protected version tag also builds the CLI archive and bootstrap,
+signs the release manifest, verifies the signature with the configured public
+key, uploads the six files and creates the GitLab Release. Publication is
+serialized and rejects a version equal to or below the highest published
+`vMAJOR.MINOR.PATCH`, before uploading files. If an earlier run uploaded
+files but did not create its Release, a retry can reuse identical files and
+fill in missing uploads. A file with different bytes fails.
+The job does not deploy to a VM or promote the stable channel.
+
+## Tools
+
+- `gitlab_inventory.py`: resolve GitLab image digests, optionally using the
+  four Platform receipts and explicit Web UI and Admin UI digests.
+- `compose.py` and `verify_compose.py`: stage the allowlisted files, then
+  check the resolved inventory, shared network and published ports.
+- `package.py`: create `helix-<version>.tar.gz`, `release.json`,
+  `release.json.sig` and the release notes using OpenSSL 3.
+- `build_cli.py`: package `helix`, its Bash modules and the trusted public key.
+  It turns `bootstrap.sh.in` into a bootstrap that verifies the CLI archive's
+  SHA-256 digest before installing it.
+- `publish.sh`: upload the outputs and link them in the GitLab Release using
+  the job token.
+
+For a local build check, from the distribution root with Python 3.11+ and
+Docker Compose:
+
+```bash
+python3 -B release_build/compose.py --images images.json --output payload
+python3 -B release_build/verify_compose.py payload
+```

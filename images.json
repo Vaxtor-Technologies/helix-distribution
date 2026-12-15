@@ -1,0 +1,21 @@
+{
+  "auth-api": "gitlab.vaxtor.com:5050/helix-server-core/helix-core-solution/helix-auth-api@sha256:a8a2a8d78b4e3f8bd8fbeccc3e58519628b658ba0ddd4b87a1828dda4b03eed8",
+  "auth-db-seeder": "gitlab.vaxtor.com:5050/helix-server-core/helix-core-solution/helix-auth-db-seeder@sha256:394031dd51edb808a675dab1301cc1ba8d2f47e040aaa926bb64a92096b3bfe1",
+  "auth-outbox-worker": "gitlab.vaxtor.com:5050/helix-server-core/helix-core-solution/helix-auth-outbox-worker@sha256:ebca267dc60dfa6427b1729597507921851befc10ca20be2fe4f77b8ec2871ae",
+  "caddy": "caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
+  "grafana": "grafana/grafana@sha256:b28bae15e219c998fb0e0424ed724930cc61b1f61fb404d47c862f9a23f9e572",
+  "loki": "grafana/loki@sha256:3c8fd3570dd9219951a60d3f919c7f31923d10baee578b77bc26c4a0b32d092d",
+  "nats": "nats@sha256:b270f5e2428354c0335612694d7dd2fb588148e567a5757fdff325ef9c9332e6",
+  "nats-exporter": "natsio/prometheus-nats-exporter@sha256:26c826662ac8424597cc9bdf89ea5b606eb66e3c11db9b1215c27d2076bbb01b",
+  "nats-stream-manager": "gitlab.vaxtor.com:5050/helix-server-core/helix-core-solution/helix-nats-stream-manager@sha256:084b69ecab20f46ee414f3099263209f519f8bc6a36ef48c7d10e02b53c998cb",
+  "otel-collector": "otel/opentelemetry-collector-contrib@sha256:213886eb6407af91b87fa47551c3632be1a6419ff3a5114ef1e6fc364628496f",
+  "platform-api": "gitlab.vaxtor.com:5050/helix-server-core/platform/helix-platform-api@sha256:eaaff7dd7974bf0fc3ca690eb02e3a65b19cc286151dd066c1469ef84e2100e0",
+  "platform-db-seeder": "gitlab.vaxtor.com:5050/helix-server-core/platform/helix-platform-database-seeder@sha256:1f92baa3bc1ccc65331c07469ccee494fa102c2a7fe63117e00b5f07799c87c2",
+  "platform-ingestion-api": "gitlab.vaxtor.com:5050/helix-server-core/platform/helix-platform-ingestion-api@sha256:b5363ed3f01257d261f02271be004136862170cf81fa2927a31fbf98ec64fa4f",
+  "platform-media-init": "gitlab.vaxtor.com:5050/helix-server-core/platform/helix-platform-ingestion-api@sha256:b5363ed3f01257d261f02271be004136862170cf81fa2927a31fbf98ec64fa4f",
+  "platform-outbox-worker": "gitlab.vaxtor.com:5050/helix-server-core/platform/helix-platform-outbox-worker@sha256:33c6a550a53d10cc95122e8461815b34f036b58ed3782186be8e066117d15338",
+  "prometheus": "prom/prometheus@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e",
+  "tempo": "grafana/tempo@sha256:65a5789759435f1ef696f1953258b9bbdb18eb571d5ce711ff812d2e128288a4",
+  "web-ui": "gitlab.vaxtor.com:5050/helix-server-core/web-ui/helix@sha256:c2d645703a8f1274aa7a736f495fa2942ffe3b590f7cd9dd55d5d490f492250d",
+  "web-ui-admin": "gitlab.vaxtor.com:5050/helix-server-core/web-ui-admin@sha256:c73bb8e88a2d5f1bd85af78e27482809630edb58b4086467673d0d51870524f0"
+}

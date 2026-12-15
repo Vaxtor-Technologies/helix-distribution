@@ -1,4 +1,3 @@
-# Isolated development VM: Platform requires Auth; full operational acceptance remains pending.
 name: helix-core
 x-postgres-client: &postgres-client
   # El nombre del certificado siempre apunta a la IP privada de esta VM.
@@ -45,6 +44,56 @@ x-api-startup: &api-startup
   retries: 30
 
 services:
+  caddy:
+    image: caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        test -f /data/.helix-caddy-data || {
+          echo 'HTTPS data is not initialized. Restore its backup or initialize a new installation.' >&2
+          exit 1
+        }
+        if [ "$$HELIX_CADDY_TLS_MODE" = private ]; then
+          ca=/data/caddy/pki/authorities/local
+          if [ ! -f /data/.helix-ca-initialized ]; then
+            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          fi
+          for file in root.crt root.key intermediate.crt intermediate.key; do
+            test -s "$$ca/$$file" || {
+              echo 'Caddy CA state is incomplete. Restore its backup.' >&2
+              exit 1
+            }
+          done
+          touch /data/.helix-ca-initialized
+        fi
+        exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      HELIX_CADDY_HOST: "${HELIX_PUBLIC_HOST:-helix.invalid}"
+      HELIX_CADDY_TLS_MODE: "${HELIX_CADDY_TLS_MODE:-private}"
+    ports:
+      - "${HELIX_BIND_ADDRESS:?Set the host interface address}:80:80"
+      - "${HELIX_BIND_ADDRESS:?Set the host interface address}:443:443"
+    volumes:
+      - type: bind
+        source: ./caddy
+        target: /etc/caddy
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${HELIX_CADDY_STATE_DIR:-/var/lib/helix/caddy}/data"
+        target: /data
+        bind:
+          create_host_path: false
+    tmpfs:
+      - /config
+    networks:
+      helix:
+        aliases:
+          - "${HELIX_PUBLIC_HOST:-helix.invalid}"
+
   web-ui:
     image: ${HELIX_WEB_UI_IMAGE:?Configurar HELIX_WEB_UI_IMAGE}
     environment:
@@ -62,7 +111,7 @@ services:
       SUPPORTED_OCR_REGIONS: apac,central-asia,europe,middle-east,north-america,oceania
     volumes:
       - type: bind
-        source: ./web-ui/environment.json
+        source: ./config/web-ui/environment.json
         target: /etc/helix/web-ui/environment.json
         read_only: true
         bind:
@@ -79,7 +128,7 @@ services:
       CLIENT_ID: ${HELIX_WEB_UI_ADMIN_CLIENT_ID:?Configure HELIX_WEB_UI_ADMIN_CLIENT_ID}
     volumes:
       - type: bind
-        source: ./web-ui-admin/environment.json
+        source: ./config/web-ui-admin/environment.json
         target: /etc/helix/web-ui-admin/environment.json
         read_only: true
         bind:

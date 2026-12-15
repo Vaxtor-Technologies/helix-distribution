@@ -6,7 +6,8 @@ export LC_ALL=C
 
 die() { printf 'Helix: %s\n' "$*" >&2; exit 1; }
 tool_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-source "$tool_dir/lib/release-manifest.sh"
+source "$tool_dir/release-manifest.sh"
+source "$tool_dir/https.sh"
 usage() {
     printf 'Usage: sudo bash %s --package DIR --key PUBLIC_PEM [--state DIR] [--pull] [--expect-version VERSION]\n' "$0"
 }
@@ -37,7 +38,7 @@ state=$(realpath -m -- "$state")
 mkdir -p -- "$state/releases"
 [[ $(stat -c '%u:%a' -- "$state") == 0:700 ]] || die 'The state directory must be root-owned with mode 0700.'
 
-# The Compose project names are reserved across state directories on this host.
+# The Compose project name is reserved across state directories on this host.
 exec 9>/run/lock/helix-distribution.lock
 flock -xn 9 || die 'Another Helix installation or update is in progress.'
 scratch=$(mktemp -d "$state/releases/.verify.XXXXXX")
@@ -81,7 +82,7 @@ verify_bundle() {
         (.archive == ("helix-" + .version + ".tar.gz")) and
         (.sha256 | type == "string" and test("\\A[a-f0-9]{64}\\z")) and
         (.files | type == "object" and (length > 0 and length <= 64) and
-          has("docker-compose.yaml") and has("images.json") and has("compose.caddy.yaml") and has("install-https.sh") and
+          has("docker-compose.yaml") and has("images.json") and has("caddy/Caddyfile") and
           all(to_entries[];
             (.key | test("\\A[a-zA-Z0-9_-][a-zA-Z0-9_.-]*(/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*)*\\z") and
                     . != "release.json" and . != "release.json.sig") and
@@ -142,7 +143,7 @@ assert_unused_projects() {
 compose_app() {
     local release=$1 assignments
     shift
-    local -a image_env public_env=()
+    local -a image_env
     assignments=$(jq -er --arg pattern "$image_pattern" '
         select(type == "object" and length > 0 and
             all(to_entries[]; (.key | test("\\A[a-z0-9-]+\\z")) and
@@ -151,8 +152,7 @@ compose_app() {
         | "HELIX_RELEASE_IMAGE_\(.key | ascii_upcase | gsub("-"; "_"))=\(.value)"
     ' "$release/images.json") || return 1
     mapfile -t image_env <<< "$assignments"
-    if [[ -n $host ]]; then public_env=("HELIX_PUBLIC_HOST=$host"); fi
-    "${clean[@]}" "${install_env[@]}" "${image_env[@]}" "${public_env[@]}" \
+    "${clean[@]}" "${install_env[@]}" "${image_env[@]}" "HELIX_PUBLIC_HOST=$host" \
         "HELIX_NATS_INVENTORY_PATH=$release/nats/inventory.json" docker compose \
         --project-name helix-core --env-file "$settings" -f "$release/docker-compose.yaml" "$@"
 }
@@ -181,20 +181,16 @@ load_configuration() {
 }
 
 preflight() {
-    local release=$1 fetch=$2 images proxy_images image input
+    local release=$1 fetch=$2 images image input
     compose_app "$release" config --format json 2>/dev/null |
         jq -e --slurpfile images "$release/images.json" '.services | map_values(.image) == $images[0]' >/dev/null ||
         die 'Resolved Compose images do not match the signed inventory.'
-    proxy_images=$("${clean[@]}" "${install_env[@]}" "HELIX_CADDY_HOST=$host" "HELIX_CADDY_BIND_ADDRESS=$bind" \
-        "HELIX_CADDY_TLS_MODE=$mode" HELIX_CADDY_NETWORK=helix-core_helix "HELIX_CADDY_DATA_DIR=$state/caddy/data" \
-        docker compose --project-name helix-https -f "$release/compose.caddy.yaml" config --images 2>/dev/null) ||
-        die 'Cannot resolve the proxy images.'
-    images=$(jq -er '.[]' "$release/images.json")
+    images=$(jq -er '[.[]] | unique[]' "$release/images.json")
     while IFS= read -r image; do
         [[ $image =~ $image_pattern ]] || die 'All images must be pinned by digest.'
         if [[ $fetch == true ]]; then "${clean[@]}" docker pull "$image" || die "Cannot pull $image"; fi
         "${clean[@]}" docker image inspect "$image" >/dev/null 2>&1 || die "Missing local image: $image"
-    done < <(printf '%s\n' "$images" "$proxy_images" | sort -u)
+    done <<< "$images"
     for input in postgres/ca.crt auth/signing-cert.pem auth/signing-key.pem \
         auth/seed-data/applications.json auth/seed-data/migrations/manifest.json; do
         [[ -s $configuration/$input && -f $configuration/$input ]] || die "Missing installation input: $input"
@@ -262,7 +258,7 @@ if [[ -d $state/configuration || -n $setup ]]; then
 fi
 if [[ ! -d $configuration && -n $setup ]]; then
     [[ ! -f $ledger && ! -e $state/installation.env ]] || die 'Existing installation configuration cannot be regenerated.'
-    source "$tool_dir/lib/initial-config.sh"
+    source "$tool_dir/initial-config.sh"
     initialize_configuration "$setup" "$candidate" "$configuration"
 fi
 settings=$configuration/installation.env
@@ -306,12 +302,8 @@ fi
 
 preflight "$candidate" "$pull"
 if [[ -z $active ]]; then
-    status_write "$active" "$version" preparing-network
-    compose_app "$candidate" up --no-start --no-deps --pull never nats 2>/dev/null ||
-        die 'Cannot prepare the Compose network for HTTPS.'
     status_write "$active" "$version" starting-https
-    "${clean[@]}" "${install_env[@]}" bash "$candidate/install-https.sh" \
-        init "$host" "$bind" helix-core_helix "$mode" || die 'Cannot start HTTPS.'
+    start_https "$candidate"
     status_write "$active" "$version" starting-services
     compose_app "$candidate" up -d --wait --wait-timeout 180 --pull never 2>/dev/null ||
         die 'The application stack did not start or become healthy.'

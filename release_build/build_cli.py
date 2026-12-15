@@ -2,6 +2,7 @@
 """Assemble the Bash administration tool and its trusted Linux bootstrap."""
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -16,8 +17,9 @@ from urllib.parse import urlsplit
 
 
 FILES = (
-    "helix", "install-release.sh", "lib/release-manifest.sh",
-    "lib/release-source.sh", "lib/operator-setup.sh", "lib/initial-config.sh",
+    "helix", "runtime/apply-release.sh", "runtime/https.sh",
+    "runtime/release-manifest.sh", "runtime/release-source.sh",
+    "runtime/operator-setup.sh", "runtime/initial-config.sh",
 )
 
 
@@ -53,7 +55,8 @@ def build_cli(args):
         staging = Path(tmp) / "output"
         staging.mkdir()
         archive = staging / f"helix-cli-{args.version}.tar.gz"
-        with tarfile.open(archive, "w:gz") as bundle:
+        with archive.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as compressed, \
+                tarfile.open(fileobj=compressed, mode="w") as bundle:
             for name, (content, mode) in sorted(files.items()):
                 entry = tarfile.TarInfo(name)
                 entry.size = len(content)

@@ -1,4 +1,4 @@
-# Shared by the operator CLI and the local package installer.
+# Used by the operator CLI and the release application process.
 helix_version_pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 
 verify_release_manifest() {

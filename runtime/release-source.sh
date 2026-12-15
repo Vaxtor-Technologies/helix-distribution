@@ -1,4 +1,4 @@
-# Resolve release metadata and packages without executing or sourcing downloads.
+# Resolve release metadata and treat downloaded files as data.
 download_https() {
     local url=$1 destination=$2 max_bytes=$3 headers_file=$4 response http redirect
     local -a headers=()

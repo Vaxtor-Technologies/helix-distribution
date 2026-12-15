@@ -2,6 +2,7 @@
 """Write the release archive and the Ed25519-signed manifest."""
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -44,7 +45,9 @@ def write_package(version, files, key, notes, output):
         staging = Path(scratch) / target.name
         staging.mkdir()
         archive = staging / f"helix-{version}.tar.gz"
-        with tarfile.open(archive, "w:gz") as bundle:
+        # A retry for the same tag must reproduce the published bytes.
+        with archive.open("wb") as stream, gzip.GzipFile(filename="", mode="wb", fileobj=stream, mtime=0) as compressed, \
+                tarfile.open(fileobj=compressed, mode="w") as bundle:
             for name, data in sorted(files.items()):
                 entry = tarfile.TarInfo(name)
                 entry.size = len(data)
