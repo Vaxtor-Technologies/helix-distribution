@@ -31,13 +31,12 @@ resolve_release() {
     fi
 }
 
-export_postgres_scripts() {
-    local file expected actual destination=$PWD/helix-postgres-$selected
-    local -a scripts=(create-roles.sql provision-identity.sql provision-platform.sql)
-    [[ ! -e $destination && ! -L $destination ]] || die "Output already exists: $destination"
+postgres_scripts=(create-roles.sql provision-identity.sql provision-platform.sql)
+
+verify_postgres_scripts() {
+    local file expected actual
     mkdir -- "$work/postgres"
-    # Verify all three files before creating the operator's output directory.
-    for file in "${scripts[@]}"; do
+    for file in "${postgres_scripts[@]}"; do
         expected=$(jq -er --arg name "$file" '.postgres[$name] | strings | select(test("\\A[a-f0-9]{64}\\z"))' \
             "$package/release.json") || die "Release $selected does not list a signed PostgreSQL script: $file."
         if [[ -n ${package_url:-} ]]; then
@@ -51,8 +50,13 @@ export_postgres_scripts() {
         actual=$(sha256sum < "$work/postgres/$file")
         [[ ${actual%% *} == "$expected" ]] || die "PostgreSQL script does not match the signed digest: $file."
     done
+}
+
+export_postgres_scripts() {
+    local file destination=$PWD/helix-postgres-$selected
+    [[ ! -e $destination && ! -L $destination ]] || die "Output already exists: $destination"
     mkdir -m 0755 -- "$destination" || die "Cannot create script output: $destination"
-    for file in "${scripts[@]}"; do
+    for file in "${postgres_scripts[@]}"; do
         install -m 0644 -- "$work/postgres/$file" "$destination/$file"
     done
     printf 'Verified PostgreSQL scripts for %s: %s\n' "$selected" "$destination"

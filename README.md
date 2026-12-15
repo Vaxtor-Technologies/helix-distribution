@@ -28,14 +28,15 @@ To inspect the installer before running it, download `/install` to a file
 and run it with `sudo bash`. The version-specific `bootstrap.sh` in each
 GitHub Release is also available for offline use.
 
-Obtain the verified scripts for the release you selected:
+Prepare the roles and both empty databases on a fresh local PostgreSQL server:
 
 ```bash
-sudo helix postgres scripts
+sudo helix postgres prepare
 ```
 
-Use the scripts at the printed path to prepare the
-[local databases and TLS](postgres/README.md). Then install and check status:
+Helix generates and saves the database credentials for installation.
+See [local database preparation](postgres/README.md) for custom credentials,
+manual preparation and TLS. Then install and check status:
 
 ```bash
 sudo helix install
@@ -51,7 +52,7 @@ clients. Public mode requires a hostname and ingress reachable for ACME.
 
 For a private repository or an offline host, download the approved GitHub
 Release assets first. Run the matching `bootstrap.sh` and pass `--package DIR`
-to both `sudo helix postgres scripts` and `sudo helix install`, using the
+to both `sudo helix postgres prepare` and `sudo helix install`, using the
 directory with the signed release and its three SQL files. Add `--pull`
 to the install command to pull private images using Docker's login.
 On an offline host, load the images by digest first and omit `--pull`.

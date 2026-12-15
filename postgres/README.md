@@ -1,9 +1,15 @@
 # Prepare local PostgreSQL
 
-Use a fresh PostgreSQL 18 instance with TLS. After installing the CLI,
-run `sudo helix postgres scripts` to verify and save the SQL files for its
-release. From the directory it prints, run the files in order as the
-PostgreSQL administrator, with `psql -f`:
+Use `sudo helix postgres prepare` for a fresh local PostgreSQL 18 instance.
+It applies the verified SQL using the local `postgres` account and saves
+the generated service credentials for `helix install`. To supply your own,
+pass `--postgres-passwords FILE` with a root-owned JSON file (mode `0600`)
+containing `app` and `migrator` password strings. Helix does not modify
+PostgreSQL listener or TLS configuration.
+
+For manual preparation, run `sudo helix postgres scripts` to verify and
+save the SQL files without changing PostgreSQL. From the directory it
+prints, run the files in order as the PostgreSQL administrator, with `psql -f`:
 
 1. `create-roles.sql` creates the shared service roles. Set passwords for
    `helix_app` and `helix_migrator` interactively using `psql`'s `\password`.

@@ -63,4 +63,4 @@ link_dir=$(mktemp -d /usr/local/bin/.helix-link.XXXXXX)
 ln -s -- "$target/helix" "$link_dir/helix"
 mv -Tf -- "$link_dir/helix" "$launcher"
 rmdir -- "$link_dir"
-printf 'Helix administration tool installed. For a new host, run sudo helix postgres scripts.\n'
+printf 'Helix administration tool installed. For fresh local PostgreSQL, run sudo helix postgres prepare.\n'

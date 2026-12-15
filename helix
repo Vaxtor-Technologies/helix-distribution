@@ -8,6 +8,8 @@ usage() {
     cat <<'EOF'
 Usage:
   sudo helix postgres scripts [--version X.Y.Z | --package DIR]
+  sudo helix postgres prepare [--version X.Y.Z | --package DIR]
+                              [--postgres-port PORT] [--postgres-passwords FILE]
   sudo helix install [--version X.Y.Z | --package DIR] [--non-interactive]
   sudo helix update [--version X.Y.Z | --package DIR] [--check]
   sudo helix status
@@ -28,12 +30,15 @@ source "$tool_dir/runtime/release-manifest.sh"
 source "$tool_dir/runtime/download.sh"
 source "$tool_dir/runtime/release-source.sh"
 source "$tool_dir/runtime/operator-setup.sh"
+source "$tool_dir/runtime/postgres-prepare.sh"
 
 operation=${1:-help}
 case "$operation" in
     help|--help|-h) usage; exit 0 ;;
     postgres)
-        [[ ${2:-} == scripts ]] || die 'Use helix postgres scripts.'
+        postgres_action=${2:-}
+        [[ $postgres_action == scripts || $postgres_action == prepare ]] ||
+            die 'Use helix postgres scripts or helix postgres prepare.'
         shift 2 ;;
     --version) operation=version; shift ;;
     version|install|update|status|ca) shift ;;
@@ -105,9 +110,12 @@ if [[ $operation == status ]]; then
 fi
 
 if [[ $operation == postgres ]]; then
-    [[ -z $hostname$bind_ip$tls_mode$postgres_host$postgres_port$postgres_ca$postgres_passwords ]] &&
+    [[ -z $hostname$bind_ip$tls_mode$postgres_host$postgres_ca ]] &&
         ! $check_only && ! $pull && ! $non_interactive ||
-        die 'Use only --version, --package or --package-headers with helix postgres scripts.'
+        die 'Unsupported option for helix postgres.'
+    if [[ $postgres_action == scripts && -n $postgres_port$postgres_passwords ]]; then
+        die 'Use --postgres-port or --postgres-passwords only with helix postgres prepare or install.'
+    fi
 elif [[ $operation == install ]]; then
     [[ -z $active ]] || die 'Helix is installed. Use helix update.'
     $check_only && die 'Use --check with helix update.'
@@ -116,7 +124,7 @@ else
     [[ -z $hostname$bind_ip$tls_mode$postgres_host$postgres_port$postgres_ca$postgres_passwords ]] ||
         die 'Installation settings cannot be changed through helix update.'
 fi
-if [[ -n $pending ]]; then
+if [[ -n $pending && ( $operation != postgres || $postgres_action == scripts ) ]]; then
     printf 'Pending release: %s\n' "$pending"
     if ! $check_only; then
         [[ -z $requested || $requested == "$pending" ]] || die 'Retry the pending release before selecting another.'
@@ -137,7 +145,12 @@ work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
 resolve_release
 if [[ $operation == postgres ]]; then
-    export_postgres_scripts
+    verify_postgres_scripts
+    if [[ $postgres_action == prepare ]]; then
+        prepare_local_postgres
+    else
+        export_postgres_scripts
+    fi
     exit
 fi
 printf 'Active release: %s\nSelected release: %s (signature verified)\n' "${active:-none}" "$selected"

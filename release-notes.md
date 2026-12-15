@@ -1,12 +1,9 @@
-# Helix on-premises pilot
+# Helix v0.0.7
 
-This release installs Helix on a clean Linux host with local PostgreSQL
-already prepared. HTTPS supports a private installation CA or public ACME.
-Updates are limited to the two web images. Migration from an existing manual
-installation, schema-changing updates and validated backup and restore are
-outside the pilot.
+- The bootstrap sets the CLI runtime directory permissions automatically.
+  `helix --help` and `helix version` now work without `sudo`.
+- Added `helix --version` as an alias for `helix version`.
 
-The CLI bootstrap now makes its runtime directory readable and traversable
-by non-root users. Run this release's bootstrap to replace a previously
-installed CLI; no manual permission changes are required. Use `helix version`
-or `helix --version` to confirm the new CLI. Application images are unchanged.
+To update an existing CLI, run the `v0.0.7` bootstrap. No manual permission
+changes are needed. Updating the CLI leaves the installed application and
+its data unchanged.

@@ -1,7 +1,7 @@
 # Build and publish a release
 
 `images.json` at the repository root pins every Compose service to a digest.
-Change it and `release-notes.md` in the release commit. The current inventory
+Update it in the release commit when the image digests change. The current inventory
 uses the application images from Platform pipeline `265904`, the web
 pipelines `265890` and `265891`, and the `0.4.8` solution images for Auth and
 NATS Stream Manager. Use one successful pipeline for all four Platform images.
@@ -52,7 +52,14 @@ your GitHub settings allow promotion without changing the release assets.
 
 ## Publish a new version
 
-1. Update `images.json` and `release-notes.md` as needed. On GitHub, check
+Replace the contents of `release-notes.md` for each new tag. Put the intended
+tag in the heading, summarize what changed since the previous release, and
+include any action the operator needs to take. GitHub Releases and the Git
+tags retain the notes for earlier versions. Keep general installation and
+pilot guidance in the repository README and operator wiki.
+
+1. Prepare `release-notes.md` for the intended version and update
+   `images.json` if the image digests changed. On GitHub, check
    that the intended commit is on `main`, contains the release workflow and
    has passed validation. A push to `main` without a tag validates Compose
    but does not publish a release.
