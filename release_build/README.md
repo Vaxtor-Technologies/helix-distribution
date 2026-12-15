@@ -99,25 +99,27 @@ still use the registries recorded in `images.json`.
 ## Publish Pages and promote a stable release
 
 After the repository is approved for public access, choose **GitHub Actions**
-under **Settings > Pages > Source**. In **Settings > Secrets and variables >
-Actions > Variables**, set `HELIX_ENABLE_PAGES` to `true`. If the `github-pages`
-  environment restricts deployment refs, allow `main` and protected
-  `v*` tags. The workflow rejects publication from a private repository.
+under **Settings > Pages > Source**. If the `github-pages` environment
+restricts deployment refs, allow `main` and protected `v*` tags. The
+workflow rejects publication from a private repository.
 
-A push to the protected `main` publishes `/install` and `/channels/stable.json`.
-The Pages deployment reports the HTTPS URL. Set the `HELIX_PAGES_URL`
-repository variable to that base URL so new CLI builds know where to check
-for updates. The installer uses the Pages URL automatically. Without a
-promotion, the installer requires `--version` to select a published release.
+In **Settings > Secrets and variables > Actions > Variables**, set
+`HELIX_PAGES_URL` to the HTTPS base URL for the site, without `/install` or
+`/channels/stable.json`. New CLI builds use it to find the stable channel.
+The Pages deployment reports its URL after the first stable release.
 
 After validating a pre-release in the lab, open it in **Releases**, choose
 **Edit**, clear **This is a pre-release**, and save. This promotes the same
-assets without rebuilding, resigning, or creating another tag. Pages reads
-the current Releases and selects the highest published stable version in
-numeric order, regardless of the GitHub **Latest** badge. It refuses to
-serve a lower version than the one already announced. If the edit does not
-trigger Pages, run **Publish the installer and stable channel** from
-**Actions** on `main`.
+assets without rebuilding, resigning, or creating another tag. Publishing
+a stable release or promoting a pre-release triggers Pages. A push to
+`main` does not deploy Pages.
+
+Pages selects the highest published stable version in numeric order,
+regardless of the GitHub **Latest** badge. It builds `/install` from that
+version's tagged files and announces it in `/channels/stable.json`. If
+there is no stable release, it skips deployment. It refuses to announce a
+lower version than the one already served. To retry, run **Publish the
+installer and stable channel** from **Actions** on `main`.
 
 ## Tools
 

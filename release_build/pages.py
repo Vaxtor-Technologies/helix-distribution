@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 
@@ -49,7 +48,7 @@ def reject_channel_regression(channel, version):
         return
     if not isinstance(previous, str) or not VERSION.fullmatch(previous):
         raise ValueError("The published stable channel has an invalid version.")
-    if version is None or tuple(map(int, VERSION.fullmatch(version).groups())) < \
+    if tuple(map(int, VERSION.fullmatch(version).groups())) < \
             tuple(map(int, VERSION.fullmatch(previous).groups())):
         raise ValueError(f"Cannot move the stable channel backwards from {previous}.")
 
@@ -66,16 +65,33 @@ def build():
     packages = f"https://github.com/{repo}/releases/download"
     channel = f"{pages_url}/channels/stable.json"
     version = stable_version(repo)
+    if version is None:
+        print("No stable Helix release has been published; skipping Pages deployment.")
+        return
     reject_channel_regression(channel, version)
-    installer = (ROOT / "release_build/pages/install.sh.in").read_text()
+
+    tag_ref = f"refs/tags/{version}"
+    # The workflow checks out the default branch. Read only the published
+    # files from its tagged history, without executing code from the tag.
+    subprocess.run(["git", "merge-base", "--is-ancestor", f"{tag_ref}^{{commit}}", "HEAD"],
+                   cwd=ROOT, check=True)
+    installer = subprocess.check_output(
+        ["git", "show", f"{tag_ref}:release_build/pages/install.sh.in"], cwd=ROOT, encoding="utf-8"
+    )
+    download = subprocess.check_output(
+        ["git", "show", f"{tag_ref}:runtime/download.sh"], cwd=ROOT, encoding="utf-8"
+    )
+    index = subprocess.check_output(
+        ["git", "show", f"{tag_ref}:release_build/pages/index.html"], cwd=ROOT
+    )
     installer = installer.replace("@CHANNEL@", shlex.quote(channel)).replace("@PACKAGES@", shlex.quote(packages))
-    installer = installer.replace("@DOWNLOAD@", (ROOT / "runtime/download.sh").read_text().rstrip())
+    installer = installer.replace("@DOWNLOAD@", download.rstrip())
     output = Path("public")
     (output / "channels").mkdir(parents=True)
     (output / "install").write_text(installer, newline="\n")
     (output / "channels/stable.json").write_text(json.dumps({"version": version}) + "\n")
-    shutil.copyfile(ROOT / "release_build/pages/index.html", output / "index.html")
-    print(f"Pages installer: {pages_url}/install; stable release: {version or 'none'}")
+    (output / "index.html").write_bytes(index)
+    print(f"Pages installer: {pages_url}/install; stable release: {version}")
 
 
 if __name__ == "__main__":

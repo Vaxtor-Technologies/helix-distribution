@@ -1,8 +1,6 @@
 name: Publish the installer and stable channel
 
 on:
-  push:
-    branches: [main]
   release:
     types: [published, released, edited]
   workflow_dispatch:
@@ -17,30 +15,42 @@ concurrency:
 jobs:
   build:
     if: >-
-      vars.HELIX_ENABLE_PAGES == 'true' && github.ref_protected &&
+      github.ref_protected &&
       ((github.event_name == 'release' && !github.event.release.prerelease) ||
-       (github.event_name != 'release' && github.ref_name == github.event.repository.default_branch))
+       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch))
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      ready: ${{ steps.build.outputs.ready }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
         id: pages
       - name: Build the public files
+        id: build
         env:
           GH_TOKEN: ${{ github.token }}
           HELIX_PAGES_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           python3 -B release_build/pages.py
-          bash -n public/install
+          if [[ -f public/channels/stable.json ]]; then
+            bash -n public/install
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        if: steps.build.outputs.ready == 'true'
         with:
           path: public
 
   deploy:
     needs: build
+    if: needs.build.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
