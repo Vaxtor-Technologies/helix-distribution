@@ -26,13 +26,17 @@ def verify(payload):
     }
     image_settings = {f"HELIX_RELEASE_IMAGE_{name.upper().replace('-', '_')}": image
                       for name, image in images.items()}
-    for mode in ("private", "public"):
+    for mode, replicas in (("private", None), ("public", None), ("private", "3")):
         environment = dict(os.environ, **settings, **image_settings, HELIX_CADDY_TLS_MODE=mode)
+        environment.pop("HELIX_INGESTION_REPLICAS", None)
+        if replicas is not None:
+            environment["HELIX_INGESTION_REPLICAS"] = replicas
         resolved = subprocess.check_output(
             ["docker", "compose", "--env-file", os.devnull, "-f", str(payload / "docker-compose.yaml"),
              "config", "--format", "json"], env=environment,
         )
-        services = json.loads(resolved)["services"]
+        model = json.loads(resolved)
+        services = model["services"]
         if {name: service["image"] for name, service in services.items()} != images:
             raise ValueError("Resolved Compose images do not match the inventory.")
         if {name for name, service in services.items() if service.get("ports")} != {"caddy"}:
@@ -44,7 +48,17 @@ def verify(payload):
         if (caddy["environment"]["HELIX_CADDY_TLS_MODE"] != mode
                 or expected_host not in caddy["networks"]["helix"]["aliases"]):
             raise ValueError("Caddy must use the selected HTTPS mode and the public hostname on the internal network.")
-        print(f"Compose resolved with {mode} HTTPS and {len(images)} pinned services.")
+        expected_replicas = int(replicas or "1")
+        ingestion = services["platform-ingestion-api"]
+        if (ingestion.get("scale", 1) != expected_replicas or ingestion.get("container_name")
+                or services["platform-api"].get("scale", 1) != 1
+                or caddy["environment"]["HELIX_INGESTION_REPLICAS"] != str(expected_replicas)
+                or caddy["environment"]["HELIX_COMPOSE_PROJECT"] != model["name"]):
+            raise ValueError("Compose and Caddy must agree on the ingestion replica count and project name.")
+        if not any(volume.get("source") == "platform-media" and volume.get("target") == "/app/media"
+                   for volume in ingestion.get("volumes", [])):
+            raise ValueError("Ingestion replicas must use the shared Platform media volume.")
+        print(f"Compose resolved with {mode} HTTPS, {len(images)} pinned services and {expected_replicas} ingestion replica(s).")
 
 
 if __name__ == "__main__":

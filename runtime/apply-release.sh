@@ -211,6 +211,7 @@ verify_https() {
                 >/dev/null || return 1
     done
     "${request[@]}" "$origin/platform/health" >/dev/null || return 1
+    "${request[@]}" "$origin/ingestion/startup" >/dev/null || return 1
     "${request[@]}" "$origin/identity/.well-known/openid-configuration" |
         jq -e --arg issuer "$origin/identity" '.issuer == $issuer' >/dev/null
 }
