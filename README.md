@@ -57,6 +57,14 @@ directory with the signed release and its three SQL files. Add `--pull`
 to the install command to pull private images using Docker's login.
 On an offline host, load the images by digest first and omit `--pull`.
 
+## Back up PostgreSQL
+
+Use `helix backup defaults` to start an editable policy. Apply it at install
+time with `--backup-policy FILE` or on an existing host with
+`sudo helix backup configure --file FILE`. See
+[Manage PostgreSQL backups](postgres/README.md#manage-postgresql-backups)
+for scheduling, destinations, capacity checks and isolated recovery.
+
 ## Update the Helix CLI
 
 ```bash

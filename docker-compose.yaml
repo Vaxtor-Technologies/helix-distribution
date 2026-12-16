@@ -422,6 +422,12 @@ services:
       - *postgres-ca
       - *web-trust
       - platform-media:/app/media
+      - type: bind
+        source: ${HELIX_BACKUP_HEALTH_DIR:-/var/lib/helix/backup-health}
+        target: /run/helix-backup
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       platform-media-init:
         condition: service_completed_successfully

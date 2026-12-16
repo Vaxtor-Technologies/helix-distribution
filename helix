@@ -11,7 +11,16 @@ Usage:
   sudo helix postgres prepare [--version X.Y.Z | --package DIR]
                               [--bind-ip IPV4] [--postgres-port PORT] [--postgres-passwords FILE]
   sudo helix install [--version X.Y.Z | --package DIR] [--non-interactive]
+                     [--backup-policy FILE] [--enable-backup]
   sudo helix update [--version X.Y.Z | --package DIR] [--check]
+  sudo helix backup status
+  sudo helix backup create [--full]
+  helix backup defaults
+  sudo helix backup configure --file FILE
+  sudo helix backup enable | disable | check | list | verify | support
+  sudo helix backup restore-point | points
+  sudo helix backup restore {--point NAME | --time UTC | --latest-backup} --target EMPTY_DIRECTORY
+  sudo helix backup forget-point NAME | expire
   sudo helix self-update [--check]
   sudo helix status
   sudo helix ca
@@ -36,8 +45,17 @@ source "$tool_dir/runtime/postgres-tls.sh"
 source "$tool_dir/runtime/postgres-prepare.sh"
 
 operation=${1:-help}
+state=/var/lib/helix
 case "$operation" in
     help|--help|-h) usage; exit 0 ;;
+    backup)
+        shift
+        if [[ ${1:-} == --help || ${1:-} == -h ]]; then usage; exit 0; fi
+        source "$tool_dir/runtime/postgres-backup.sh"
+        source "$tool_dir/runtime/backup-policy.sh"
+        source "$tool_dir/runtime/backup-recovery.sh"
+        postgres_backup "$@"
+        exit ;;
     postgres)
         postgres_action=${2:-}
         [[ $postgres_action == scripts || $postgres_action == prepare ]] ||
@@ -47,13 +65,12 @@ case "$operation" in
     version|install|update|self-update|status|ca) shift ;;
     *) usage >&2; die "Unknown command: $operation" ;;
 esac
-state=/var/lib/helix
 requested= package= package_headers= package_url= hostname= bind_ip= tls_mode=
 postgres_host= postgres_port= postgres_ca= postgres_passwords=
-check_only=false pull=false non_interactive=false
+backup_policy= check_only=false pull=false non_interactive=false enable_backup=false
 while (( $# )); do
     case "$1" in
-        --version|--package|--package-headers|--hostname|--bind-ip|--tls|--postgres-host|--postgres-port|--postgres-ca|--postgres-passwords)
+        --version|--package|--package-headers|--hostname|--bind-ip|--tls|--postgres-host|--postgres-port|--postgres-ca|--postgres-passwords|--backup-policy)
             (( $# >= 2 )) || die "Missing value for $1."
             option=${1#--}
             case "$option" in
@@ -68,6 +85,7 @@ while (( $# )); do
         --check) check_only=true ;;
         --pull) pull=true ;;
         --non-interactive) non_interactive=true ;;
+        --enable-backup) enable_backup=true ;;
         --help|-h) usage; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
@@ -80,6 +98,13 @@ if [[ $operation == version ]]; then
     exit
 fi
 (( EUID == 0 )) || die "Run helix $operation as root on the installation host."
+if [[ -n $backup_policy ]] || $enable_backup; then
+    [[ $operation == install ]] || die 'Use backup installation options with helix install only.'
+    source "$tool_dir/runtime/postgres-backup.sh"
+    source "$tool_dir/runtime/backup-policy.sh"
+    source "$tool_dir/runtime/backup-recovery.sh"
+    if [[ -n $backup_policy ]]; then validate_backup_policy "$backup_policy" >/dev/null; fi
+fi
 if [[ $operation == ca ]]; then
     ca=$state/caddy/public/helix-root-ca.crt
     [[ -s $ca ]] || die 'No private HTTPS CA has been initialized.'
@@ -149,6 +174,10 @@ trusted_key=$tool_dir/release-public.pem
 for dependency in curl openssl; do command -v "$dependency" >/dev/null || die "Missing prerequisite: $dependency"; done
 work=$(mktemp -d)
 trap 'rm -r -- "$work"' EXIT
+if $enable_backup && [[ -z $backup_policy ]]; then
+    backup_policy=$work/backup-policy.json
+    backup_defaults > "$backup_policy"
+fi
 resolve_release
 if [[ $operation == self-update ]]; then
     self_update
@@ -182,7 +211,21 @@ if [[ $operation == install && ! -f $state/configuration/installation.env && ! -
     prepare_setup
     args+=(--setup "$setup")
 fi
+if [[ $operation == install && -f $state/postgres-passwords.json ]]; then
+    source "$tool_dir/runtime/postgres-backup.sh"
+    source "$tool_dir/runtime/backup-policy.sh"
+    backup_cluster
+    backup_capacity check
+fi
 bash "$tool_dir/runtime/apply-release.sh" "${args[@]}"
+if [[ $operation == install && -n $backup_policy ]]; then
+    postgres_backup configure --file "$backup_policy"
+    if $enable_backup; then postgres_backup enable; fi
+elif [[ $operation == install && -f $state/postgres-passwords.json && -d /run/systemd/system &&
+        -x /usr/local/bin/helix ]]; then
+    write_backup_observer
+    backup_capacity observe
+fi
 if [[ $operation == install && -f $state/configuration/initial-credentials.txt ]]; then
     printf 'Initial operator credentials: %s\n' "$state/configuration/initial-credentials.txt"
 fi

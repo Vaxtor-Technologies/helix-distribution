@@ -273,8 +273,9 @@ fi
 install_env=(
     "HELIX_CADDY_STATE_DIR=$state/caddy" "HELIX_POSTGRES_CA_PATH=$configuration/postgres/ca.crt"
     "HELIX_AUTH_SIGNING_CERT_PATH=$configuration/auth/signing-cert.pem" "HELIX_AUTH_SIGNING_KEY_PATH=$configuration/auth/signing-key.pem"
-    "HELIX_AUTH_SEED_DATA_PATH=$configuration/auth/seed-data"
+    "HELIX_AUTH_SEED_DATA_PATH=$configuration/auth/seed-data" "HELIX_BACKUP_HEALTH_DIR=$state/backup-health"
 )
+install -d -o root -g root -m 0755 "$state/backup-health"
 origin= host= bind= mode=private
 load_configuration
 if [[ $active == "$version" ]]; then
