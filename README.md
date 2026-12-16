@@ -100,13 +100,13 @@ version or package.
 
 Push one new protected `vMAJOR.MINOR.PATCH` tag on a validated commit from
 `main`. Use a version higher than every release already published, including
-pre-releases and the historical `v0.0.3`. A push to `main` without a tag runs
-validation only. Invalid tags fail validation and equal or older versions
-cannot publish.
+pre-releases and the historical `v0.0.3`. Pull requests run the CLI/package
+and PostgreSQL checks. A tag must point to a merged PR's tested tree. The
+release workflow checks that evidence without rerunning the PR suite.
 
-GitHub Actions publishes the signed assets as a **pre-release**. After lab
-acceptance, edit that Release and clear **This is a pre-release** to make it
-eligible for the stable channel. Keep the same tag and assets.
+GitHub Actions publishes a **pre-release** after installing the signed package
+in a clean system container. A second lab downloads and installs the published
+assets. Stable promotion is disabled by default during the test pilot.
 See the [publishing guide](release_build/README.md#publish-a-new-version)
 for the tag commands and [GitHub configuration](release_build/README.md#configure-the-github-repository)
 for the two tag rulesets and signing secrets.

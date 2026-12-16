@@ -22,7 +22,7 @@ latest=$(
     } | sort -V | tail -n 1
 )
 highest=$(printf '%s\n' "$latest" "$tag" | sort -V | tail -n 1)
-[[ $tag != "$latest" && $highest == "$tag" ]] ||
+[[ $highest == "$tag" ]] ||
     die "$tag must be higher than the latest delivered version ($latest)."
 
 files=("$1/helix-$tag.tar.gz" "$1/release.json" "$1/release.json.sig"
@@ -31,6 +31,17 @@ files=("$1/helix-$tag.tar.gz" "$1/release.json" "$1/release.json.sig"
 for file in "${files[@]}"; do
     [[ -s $file ]] || die "Missing output: ${file##*/}"
 done
+
+if [[ $tag == "$latest" ]]; then
+    jq -e --arg tag "$tag" \
+        'any(.[][]; .tag_name == $tag and (.draft | not) and .prerelease)' "$work/releases.json" >/dev/null ||
+        die "$tag is already stable."
+    gh release download "$tag" --repo "$repo" --dir "$work/published"
+    diff --brief --recursive "$1" "$work/published" ||
+        die "The published candidate differs from the tested package."
+    printf 'Helix candidate %s is already published with identical assets.\n' "$tag"
+    exit 0
+fi
 
 draft=$(jq -r --arg tag "$tag" '.[][] | select(.draft and .tag_name == $tag) | .id' "$work/releases.json")
 if [[ -z $draft ]]; then

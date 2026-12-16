@@ -14,22 +14,14 @@ ROOT = Path(__file__).resolve().parents[1]
 VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
-def stable_version(repo):
-    # Read current Releases, not the event snapshot or GitHub's Latest badge.
-    pages = json.loads(subprocess.check_output(
-        ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/releases?per_page=100"]
-    ))
-    stable = [release for page in pages for release in page
-              if not release["draft"] and not release["prerelease"] and VERSION.fullmatch(release["tag_name"])]
-    if not stable:
-        return None
-    latest = max(stable, key=lambda release: tuple(map(int, VERSION.fullmatch(release["tag_name"]).groups())))
-    tag = latest["tag_name"]
+def verify_promoted_release(repo, tag):
+    release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"]))
+    if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
+        raise ValueError(f"{tag} has not been promoted.")
     expected = {"bootstrap.sh", f"helix-{tag}.tar.gz", "release.json", "release.json.sig",
                 "create-roles.sql", "provision-identity.sql", "provision-platform.sql"}
-    if not expected <= {asset["name"] for asset in latest["assets"] if asset["state"] == "uploaded"}:
+    if not expected <= {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}:
         raise ValueError(f"{tag} is missing the published Helix assets.")
-    return tag
 
 
 def reject_channel_regression(channel, version):
@@ -58,14 +50,13 @@ def build():
     pages_url = os.environ["HELIX_PAGES_URL"].rstrip("/")
     if not pages_url.startswith("https://"):
         raise ValueError("GitHub Pages must provide an HTTPS base URL.")
-    if os.environ.get("GITHUB_REF_PROTECTED") != "true":
-        raise ValueError("Pages publication requires a protected ref.")
+    version = os.environ["HELIX_CERTIFIED_VERSION"]
+    if (os.environ.get("GITHUB_REF_PROTECTED") != "true" or os.environ.get("GITHUB_REF_TYPE") != "tag"
+            or not VERSION.fullmatch(version) or version != os.environ.get("GITHUB_REF_NAME")):
+        raise ValueError("Pages publication requires the certified protected release tag.")
     packages = f"https://github.com/{repo}/releases/download"
     channel = f"{pages_url}/channels/stable.json"
-    version = stable_version(repo)
-    if version is None:
-        print("No stable Helix release has been published; skipping Pages deployment.")
-        return
+    verify_promoted_release(repo, version)
     reject_channel_regression(channel, version)
 
     tag_ref = f"refs/tags/{version}"

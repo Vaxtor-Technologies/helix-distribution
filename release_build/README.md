@@ -30,7 +30,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
 
 ## Configure the GitHub repository
 
-- Enable GitHub Actions and protect `main`. In **Settings > Rules > Rulesets**,
+- Enable GitHub Actions and protect `main` with a branch ruleset requiring
+  pull requests, current branches and the GitHub Actions check
+  `helix-pr-evidence`. Do not allow direct pushes, force pushes or bypasses.
+  Run the first CI PR before selecting the new check, then make it required
+  before merging. Review changes to CI and evidence code before merging them.
+- In **Settings > Rules > Rulesets**,
   create two **New tag ruleset** entries. Set both to **Active** and set
   **Target tags > Include by pattern** to `v*`:
   - **Release tag creation**: enable only **Restrict creations**. Add the
@@ -45,6 +50,15 @@ if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
   `HELIX_RELEASE_PRIVATE_KEY` and `HELIX_RELEASE_PUBLIC_KEY` from the
   corresponding PEM files, including their `BEGIN` and `END` lines.
   The workflow uses files for signing and ships only the public key.
+- Create the `distribution-lab` environment restricted to version tags.
+  Add `HELIX_REGISTRY_USER` and `HELIX_REGISTRY_PASSWORD` with read-only
+  access to the private GitLab images in `images.json`. Start with the GitHub
+  Ubuntu runner. Set the repository variable `HELIX_LAB_RUNNER` to a
+  dedicated ephemeral Linux runner label if GitHub-hosted runners cannot
+  reach the registry or run the system lab. Run PRs on the ordinary runner.
+- The PR evidence artifact is requested for 90 days, subject to the
+  repository retention policy. The release workflow stops before signing
+  if evidence is missing, expired or for a different tree.
 
 Tag rules protect Git refs. GitHub's separate **immutable releases** setting
 can affect whether a published pre-release can be edited. Leave it off unless
@@ -61,8 +75,7 @@ pilot guidance in the repository README and operator wiki.
 1. Prepare `release-notes.md` for the intended version and update
    `images.json` if the image digests changed. On GitHub, check
    that the intended commit is on `main`, contains the release workflow and
-   has passed validation. A push to `main` without a tag validates Compose
-   but does not publish a release.
+   matches a merged PR with successful evidence.
 2. In [Releases](https://github.com/Vaxtor-Technologies/helix-distribution/releases),
    check the highest published version, including pre-releases. Choose a
    strictly higher version in `vMAJOR.MINOR.PATCH` form, with no leading
@@ -86,29 +99,30 @@ pilot guidance in the repository README and operator wiki.
    git push origin "refs/tags/$version"
    ```
 
-4. In **Actions**, check that **Verify and publish a release** succeeds for
-   the tag. In **Releases**, verify the version is marked **Pre-release** and
-   contains the signed release assets and `bootstrap.sh`.
+4. In **Actions**, wait for the signed package installation (A1) and the
+   **Publish prerelease** job. Its summary links to the candidate so it can
+   be tested while Z2 installs the published copy in a new lab.
 
 The tag rulesets select `v*`; Actions checks the exact format. A tag such as
 `v1.2` or `stable-v1.2.3`, or a valid version tag without protection, fails
 validation when it triggers the workflow. A version at or below the highest
-already published fails before uploading files. These checks can reject the
+already published fails before uploading files, except to resume an identical
+prerelease. These checks can reject the
 release even if GitHub accepted the tag push. Do not move or reuse a pushed
 tag. If the commit or version was wrong, use a new, higher version. If only
 the upload was interrupted, rerun the workflow for the same tag; it reuses
 identical draft assets and uploads missing files.
 
-While the GitHub repository is private, test the installer with the release
-assets downloaded from GitHub and `--package` on the VM. Image downloads
-still use the registries recorded in `images.json`.
+While the repository is private, Z2 downloads with GitHub authentication
+and tests `--package`. For a public repository Z2 uses the existing public
+Pages `/install` with an explicit version. Image downloads use the registries
+recorded in `images.json`.
 
 ## Publish Pages and promote a stable release
 
 Choose **GitHub Actions** under **Settings > Pages > Source**. If the
-`github-pages` environment uses **Selected branches and tags**, add a
-**Branch** rule for `main` (manual runs) and a **Tag** rule for `v*`
-(automatic deployments on promotion). A branch rule does not allow tags.
+`github-pages` environment uses **Selected branches and tags**, allow
+`v*` as a **Tag** rule. A branch rule does not allow tags.
 GitHub controls the site's visibility independently of
 the repository. If the site is public but the repository is private, the
 site can announce a stable version, but downloading its release assets
@@ -119,18 +133,14 @@ In **Settings > Secrets and variables > Actions > Variables**, set
 `/channels/stable.json`. New CLI builds use it to find the stable channel.
 The Pages deployment reports its URL after the first stable release.
 
-After validating a pre-release in the lab, open it in **Releases**, choose
-**Edit**, clear **This is a pre-release**, and save. This promotes the same
-assets without rebuilding, resigning, or creating another tag. Pages listens
-for GitHub's `released` event, which the promotion emits. Editing release
-notes or pushing to `main` does not deploy Pages.
-
-Pages selects the highest published stable version in numeric order,
-regardless of the GitHub **Latest** badge. It builds `/install` from that
-version's tagged files and announces it in `/channels/stable.json`. If
-there is no stable release, it skips deployment. It refuses to announce a
-lower version than the one already served. To retry, run **Publish the
-installer and stable channel** from **Actions** on `main`.
+Leave `HELIX_ENABLE_STABLE_PROMOTION` unset in the customer repository while
+the full acceptance matrix is incomplete. Set it to `true` in an isolated
+test repository to exercise the promotion job. Promotion requires Z2 and
+compares the hosted assets again before marking the same prerelease stable.
+It then calls Pages with the exact promoted tag. Manually editing a release
+does not deploy Pages. Pages refuses to announce a lower version than the one
+already served and verifies the channel after deployment. To retry a failed
+deployment, rerun the failed jobs for that tag.
 
 ## Tools
 

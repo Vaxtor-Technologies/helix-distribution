@@ -1,0 +1,34 @@
+name: Verify distribution PR
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helix-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  evidence:
+    name: helix-pr-evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate the packaged distribution (Q1)
+        run: bash tests/run Q1
+      - name: Verify PostgreSQL backup and recovery (Q2)
+        run: bash tests/run Q2
+      - name: Record the tested merge tree
+        run: python3 -B tests/pr-evidence.py write "$RUNNER_TEMP/pr-evidence.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: helix-pr-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr-evidence.json
+          retention-days: 90
+          if-no-files-found: error
