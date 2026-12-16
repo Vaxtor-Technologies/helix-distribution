@@ -32,5 +32,6 @@ assets against the signed package and follows the documented `--package`
 installation path. The public path follows the Pages installer. These commands
 do not publish or promote releases.
 
-Q2 uses real PostgreSQL and pgBackRest but simulates `systemctl`. This pilot does
-not yet test a real backup timer, service updates, migrations or rollback.
+Q2 installs the CLI using its packaged bootstrap, then uses real PostgreSQL
+and pgBackRest. It simulates `systemctl`, so it does not yet test a real backup
+timer, service updates, migrations or rollback.

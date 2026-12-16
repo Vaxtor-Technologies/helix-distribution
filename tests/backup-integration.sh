@@ -4,14 +4,19 @@ set -euo pipefail
 [[ -f /.dockerenv && -f /src/runtime/backup-policy.sh ]] || exit 2
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y --no-install-recommends jq pgbackrest openssl >/tmp/helix-test-apt.log 2>&1 ||
+apt-get install -y --no-install-recommends curl docker-cli jq pgbackrest openssl python3 >/tmp/helix-test-apt.log 2>&1 ||
     { tail -40 /tmp/helix-test-apt.log; exit 1; }
 pgbackrest version
 
 install -d -o postgres -g postgres -m 0700 /tmp/helix-primary /tmp/helix-repo /tmp/helix-restore /tmp/helix-restore-latest
 install -d -m 0700 /var/lib/helix
 install -d -m 0755 /etc/postgresql/18/lab/conf.d /etc/systemd/system
-ln -s /src/helix /usr/local/bin/helix
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+openssl genpkey -algorithm ED25519 -out "$work/private.pem"
+openssl pkey -in "$work/private.pem" -pubout -out "$work/public.pem"
+python3 -B /src/release_build/build_cli.py v0.0.0 --key "$work/public.pem" --output "$work/cli"
+bash "$work/cli/bootstrap.sh"
 cat > /usr/local/bin/pg_ctlcluster <<'EOF'
 #!/bin/bash
 set -e
