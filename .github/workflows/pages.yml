@@ -52,7 +52,7 @@ jobs:
         env:
           PAGES_URL: ${{ steps.deployment.outputs.page_url }}
         run: |
-          for attempt in {1..10}; do
+          for ((attempt=1; attempt<=10; attempt++)); do
             if curl -q --proto '=https' --fail --silent --show-error --max-time 10 \
                 "${PAGES_URL%/}/channels/stable.json?run=$GITHUB_RUN_ID" |
                 jq -e --arg version "$GITHUB_REF_NAME" '.version == $version' >/dev/null; then
