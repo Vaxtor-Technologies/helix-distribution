@@ -119,3 +119,4 @@ for the two tag rulesets and signing secrets.
 - [`postgres/`](postgres/README.md): manual provisioning inputs signed as release assets.
 - `helix` and `runtime/`: the Bash command and its private implementation.
 - [`release_build/`](release_build/README.md): CI, release tooling and publication.
+- [`tests/`](tests/README.md): local and CI distribution smoke tests.
