@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bind the successful PR pilot groups to the tree released by a protected tag."""
+"""Bind successful PR checks to the tree released by a protected tag."""
 
 import argparse
 import json
@@ -11,7 +11,7 @@ import tempfile
 
 
 WORKFLOW = "pr.yml"
-GROUPS = {"Q1": "passed", "Q2": "passed"}
+GROUPS = {"package": "passed", "postgres-backup": "passed"}
 
 
 def command(*args):
@@ -79,9 +79,11 @@ def verify(repo, default_branch):
                                 "--dir", directory)
                         actual = json.loads((Path(directory) / "pr-evidence.json").read_text())
                     if actual == report(repo, pr["number"], head, commit_tree, run_id, attempt):
-                        print(f"Reused Q1/Q2 evidence: https://github.com/{repo}/actions/runs/{run_id}")
+                        print("Reused package and PostgreSQL backup evidence: "
+                              f"https://github.com/{repo}/actions/runs/{run_id}")
                         return
-    raise ValueError("No matching successful PR evidence for this tag. Q1 and Q2 only run on PRs.")
+    raise ValueError("No matching successful PR evidence for this tag. "
+                     "Package and PostgreSQL backup checks only run on PRs.")
 
 
 if __name__ == "__main__":

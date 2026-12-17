@@ -20,10 +20,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Validate the packaged distribution (Q1)
-        run: bash tests/run Q1
-      - name: Verify PostgreSQL backup and recovery (Q2)
-        run: bash tests/run Q2
+      - name: Validate release package and signature
+        run: bash tests/run package
+      - name: Verify PostgreSQL backup and restore
+        run: bash tests/run postgres-backup
       - name: Record the tested merge tree
         run: python3 -B tests/pr-evidence.py write "$RUNNER_TEMP/pr-evidence.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

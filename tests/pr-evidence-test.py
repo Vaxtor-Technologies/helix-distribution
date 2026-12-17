@@ -44,7 +44,7 @@ class ReleaseGateTests(unittest.TestCase):
     def test_incomplete_or_expired_report_fails(self):
         report = evidence.report(self.repo, 7, "pr-head", "tree", 42, 2)
         with self.assertRaises(ValueError):
-            self.verify_with(dict(report, groups={"Q1": "passed"}))
+            self.verify_with(dict(report, groups={"package": "passed"}))
         with self.assertRaises(ValueError):
             self.verify_with(report, expired=True)
 

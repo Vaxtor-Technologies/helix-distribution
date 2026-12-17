@@ -32,4 +32,4 @@ bash "$work/cli/helix" backup defaults | jq -e \
     '.dailyAt == "03:00" and .fullEveryDays == 28 and .retainFull == 2' >/dev/null
 test -s "$work/cli/runtime/backup-recovery.sh"
 python3 -B tests/pr-evidence-test.py
-printf 'PASS PKG-001 PKG-002: syntax, signed distribution inventory and packaged backup CLI.\n'
+printf 'PASS: syntax, signed distribution inventory and packaged backup CLI.\n'
