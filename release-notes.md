@@ -1,8 +1,8 @@
 # Helix v0.0.10
 
-- The main web app no longer retries sign-in automatically after an
-  authentication or authorization error. It displays the failure and lets
-  the user retry explicitly.
+Adds managed PostgreSQL backups for dedicated local installations, including
+full and incremental backups, WAL archiving, and staging a restore to an
+isolated directory.
 
-This update replaces only the main Web UI image. Existing application
-settings and databases are preserved.
+The web-only updater in v0.0.9 cannot apply this release because the packaged
+Compose configuration changed. Use a fresh lab installation to evaluate it.
