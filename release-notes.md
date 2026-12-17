@@ -1,9 +1,8 @@
-# Helix v0.0.7
+# Helix v0.0.10
 
-- The bootstrap sets the CLI runtime directory permissions automatically.
-  `helix --help` and `helix version` now work without `sudo`.
-- Added `helix --version` as an alias for `helix version`.
+- The main web app no longer retries sign-in automatically after an
+  authentication or authorization error. It displays the failure and lets
+  the user retry explicitly.
 
-To update an existing CLI, run the `v0.0.7` bootstrap. No manual permission
-changes are needed. Updating the CLI leaves the installed application and
-its data unchanged.
+This update replaces only the main Web UI image. Existing application
+settings and databases are preserved.
