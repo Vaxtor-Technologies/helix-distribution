@@ -1,9 +1,8 @@
-# Helix v0.0.7
+# Helix v0.0.10
 
-- The bootstrap sets the CLI runtime directory permissions automatically.
-  `helix --help` and `helix version` now work without `sudo`.
-- Added `helix --version` as an alias for `helix version`.
+Adds managed PostgreSQL backups for dedicated local installations, including
+full and incremental backups, WAL archiving, and staging a restore to an
+isolated directory.
 
-To update an existing CLI, run the `v0.0.7` bootstrap. No manual permission
-changes are needed. Updating the CLI leaves the installed application and
-its data unchanged.
+The web-only updater in v0.0.9 cannot apply this release because the packaged
+Compose configuration changed. Use a fresh lab installation to evaluate it.

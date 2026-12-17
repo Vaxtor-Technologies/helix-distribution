@@ -3,7 +3,6 @@ name: Publish the installer and stable channel
 on:
   release:
     types: [released]
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,14 +15,14 @@ jobs:
   build:
     if: >-
       github.ref_protected &&
-      ((github.event_name == 'release' && !github.event.release.prerelease) ||
-       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch))
+      github.ref_type == 'tag' &&
+      vars.HELIX_RELEASE_PUBLISHER != '' &&
+      github.event.sender.login == vars.HELIX_RELEASE_PUBLISHER &&
+      !github.event.release.prerelease
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pages: read
-    outputs:
-      ready: ${{ steps.build.outputs.ready }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -33,24 +32,19 @@ jobs:
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
         id: pages
       - name: Build the public files
-        id: build
         env:
           GH_TOKEN: ${{ github.token }}
           HELIX_PAGES_URL: ${{ steps.pages.outputs.base_url }}
+          HELIX_CERTIFIED_VERSION: ${{ github.ref_name }}
         run: |
           python3 -B release_build/pages.py
-          if [[ -f public/channels/stable.json ]]; then
-            bash -n public/install
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          fi
+          bash -n public/install
       - uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
-        if: steps.build.outputs.ready == 'true'
         with:
           path: public
 
   deploy:
     needs: build
-    if: needs.build.outputs.ready == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write
@@ -61,3 +55,17 @@ jobs:
     steps:
       - uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
         id: deployment
+      - name: Verify the deployed stable channel
+        env:
+          PAGES_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for ((attempt=1; attempt<=10; attempt++)); do
+            if curl -q --proto '=https' --fail --silent --show-error --max-time 10 \
+                "${PAGES_URL%/}/channels/stable.json?run=$GITHUB_RUN_ID" |
+                jq -e --arg version "$GITHUB_REF_NAME" '.version == $version' >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo '::error::The deployed channel did not announce the promoted tag.'
+          exit 1

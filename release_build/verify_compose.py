@@ -58,6 +58,17 @@ def verify(payload):
         if not any(volume.get("source") == "platform-media" and volume.get("target") == "/app/media"
                    for volume in ingestion.get("volumes", [])):
             raise ValueError("Ingestion replicas must use the shared Platform media volume.")
+        backup_health = [
+            (name, volume)
+            for name, service in services.items()
+            for volume in service.get("volumes", [])
+            if volume.get("target") == "/run/helix-backup"
+        ]
+        if (len(backup_health) != 1
+                or backup_health[0][0] != "platform-api"
+                or backup_health[0][1].get("type") != "bind"
+                or not backup_health[0][1].get("read_only")):
+            raise ValueError("Only Platform management may read the host backup status.")
         print(f"Compose resolved with {mode} HTTPS, {len(images)} pinned services and {expected_replicas} ingestion replica(s).")
 
 

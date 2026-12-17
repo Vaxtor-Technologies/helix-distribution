@@ -6,63 +6,26 @@ uses the application images from Platform pipeline `265904`, the web
 pipelines `265890` and `265891`, and the `0.4.8` solution images for Auth and
 NATS Stream Manager. Use one successful pipeline for all four Platform images.
 
-## Create the release signing key once
+## Tag a new version
 
-Use the same Ed25519 key pair for pilot and production releases in this
-distribution. Existing installations trust the public key shipped with their
-CLI. Reuse an existing authorized pair; changing it requires a planned
-rotation. Keep a recoverable copy of the private key in the approved secret
-store. This key is independent of each installation's HTTPS CA.
-
-To create the first pair, use **Windows PowerShell** on an authorized
-workstation with OpenSSL on `PATH`. Open the terminal in a private folder
-outside the repository. OpenSSL writes both PEM files to that folder.
-
-```powershell
-if ((Test-Path helix-release-private.pem) -or (Test-Path helix-release-public.pem)) {
-    throw 'A signing key file already exists in this folder.'
-}
-openssl genpkey -algorithm ED25519 -out helix-release-private.pem
-if ($LASTEXITCODE -ne 0) { throw 'Private key generation failed.' }
-openssl pkey -in helix-release-private.pem -pubout -out helix-release-public.pem
-if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
-```
-
-## Configure the GitHub repository
-
-- Enable GitHub Actions and protect `main`. In **Settings > Rules > Rulesets**,
-  create two **New tag ruleset** entries. Set both to **Active** and set
-  **Target tags > Include by pattern** to `v*`:
-  - **Release tag creation**: enable only **Restrict creations**. Add the
-    release maintainers' team to the bypass list with mode **Always**.
-  - **Release tag immutability**: enable **Restrict updates** and **Restrict
-    deletions**. Leave the bypass list empty.
-
-  Keeping these rules separate allows maintainers to create release tags
-  while preventing them from moving or deleting tags already pushed.
-- In **Settings > Environments**, create `distribution-release` and restrict
-  deployments to the version tag pattern `v*`. Add environment secrets
-  `HELIX_RELEASE_PRIVATE_KEY` and `HELIX_RELEASE_PUBLIC_KEY` from the
-  corresponding PEM files, including their `BEGIN` and `END` lines.
-  The workflow uses files for signing and ships only the public key.
-
-Tag rules protect Git refs. GitHub's separate **immutable releases** setting
-can affect whether a published pre-release can be edited. Leave it off unless
-your GitHub settings allow promotion without changing the release assets.
-
-## Publish a new version
+The [internal release guide](https://gitlab.vaxtor.com/helix-server-core/helix-core-solution/-/wikis/06.-Delivery-and-upgrades/01.-Release-pipeline)
+explains setup, signing, lab checks and publication.
+GitHub Actions only runs the public PR checks and deploys Pages after
+promotion by the authorized publisher.
 
 Replace the contents of `release-notes.md` for each new tag. Put the intended
 tag in the heading, summarize what changed since the previous release, and
-include any action the operator needs to take. GitHub Releases and the Git
-tags retain the notes for earlier versions. Keep general installation and
-pilot guidance in the repository README and operator wiki.
+include any action the operator needs to take. Link to the operator guide
+in the release's own tag (for example
+`https://github.com/Vaxtor-Technologies/helix-distribution/tree/v0.0.4#operator-guides`,
+using the tag being prepared). GitHub Releases retains the notes for
+earlier versions. Keep shared procedures in the [operator guides](../README.md#operator-guides).
 
 1. Prepare `release-notes.md` for the intended version and update
    `images.json` if the image digests changed. On GitHub, check
-   that the intended commit is on `main`, contains the release workflow and
-   has passed validation. A push to `main` without a tag validates Compose
-   but does not publish a release.
+   that the intended commit is on `main` and matches a merged PR with
+   successful `helix-pr-evidence`. The evidence artifact is requested for
+   90 days, subject to the repository retention policy.
 2. In [Releases](https://github.com/Vaxtor-Technologies/helix-distribution/releases),
    check the highest published version, including pre-releases. Choose a
    strictly higher version in `vMAJOR.MINOR.PATCH` form, with no leading
@@ -86,51 +49,9 @@ pilot guidance in the repository README and operator wiki.
    git push origin "refs/tags/$version"
    ```
 
-4. In **Actions**, check that **Verify and publish a release** succeeds for
-   the tag. In **Releases**, verify the version is marked **Pre-release** and
-   contains the signed release assets and `bootstrap.sh`.
-
-The tag rulesets select `v*`; Actions checks the exact format. A tag such as
-`v1.2` or `stable-v1.2.3`, or a valid version tag without protection, fails
-validation when it triggers the workflow. A version at or below the highest
-already published fails before uploading files. These checks can reject the
-release even if GitHub accepted the tag push. Do not move or reuse a pushed
-tag. If the commit or version was wrong, use a new, higher version. If only
-the upload was interrupted, rerun the workflow for the same tag; it reuses
-identical draft assets and uploads missing files.
-
-While the GitHub repository is private, test the installer with the release
-assets downloaded from GitHub and `--package` on the VM. Image downloads
-still use the registries recorded in `images.json`.
-
-## Publish Pages and promote a stable release
-
-Choose **GitHub Actions** under **Settings > Pages > Source**. If the
-`github-pages` environment uses **Selected branches and tags**, add a
-**Branch** rule for `main` (manual runs) and a **Tag** rule for `v*`
-(automatic deployments on promotion). A branch rule does not allow tags.
-GitHub controls the site's visibility independently of
-the repository. If the site is public but the repository is private, the
-site can announce a stable version, but downloading its release assets
-still requires repository access.
-
-In **Settings > Secrets and variables > Actions > Variables**, set
-`HELIX_PAGES_URL` to the HTTPS base URL for the site, without `/install` or
-`/channels/stable.json`. New CLI builds use it to find the stable channel.
-The Pages deployment reports its URL after the first stable release.
-
-After validating a pre-release in the lab, open it in **Releases**, choose
-**Edit**, clear **This is a pre-release**, and save. This promotes the same
-assets without rebuilding, resigning, or creating another tag. Pages listens
-for GitHub's `released` event, which the promotion emits. Editing release
-notes or pushing to `main` does not deploy Pages.
-
-Pages selects the highest published stable version in numeric order,
-regardless of the GitHub **Latest** badge. It builds `/install` from that
-version's tagged files and announces it in `/channels/stable.json`. If
-there is no stable release, it skips deployment. It refuses to announce a
-lower version than the one already served. To retry, run **Publish the
-installer and stable channel** from **Actions** on `main`.
+4. Follow the candidate in the private GitLab pipeline. Do not move or
+   reuse a pushed tag for different content. Use a newer version to fix
+   a package that has already been published.
 
 ## Tools
 
@@ -145,7 +66,7 @@ installer and stable channel** from **Actions** on `main`.
   archive and signed manifest using OpenSSL 3. The manifest includes the
   bootstrap digest for CLI self-updates and the hashes of the PostgreSQL
   scripts published as separate assets.
-- `publish.sh`: publish the outputs as GitHub Release assets using `GITHUB_TOKEN`.
+- `build_release.sh`: build the CLI, verify Compose, then sign the final layout.
 
 For a local build check, from the distribution root with Python 3.11+ and
 Docker Compose:
