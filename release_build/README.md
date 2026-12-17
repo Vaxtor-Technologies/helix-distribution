@@ -6,27 +6,7 @@ uses the application images from Platform pipeline `265904`, the web
 pipelines `265890` and `265891`, and the `0.4.8` solution images for Auth and
 NATS Stream Manager. Use one successful pipeline for all four Platform images.
 
-## Create the release signing key once
-
-Use the same Ed25519 key pair for pilot and production releases in this
-distribution. Existing installations trust the public key shipped with their
-CLI. Reuse an existing authorized pair; changing it requires a planned
-rotation. Keep a recoverable copy of the private key in the approved secret
-store. This key is independent of each installation's HTTPS CA.
-
-To create the first pair, use **Windows PowerShell** on an authorized
-workstation with OpenSSL on `PATH`. Open the terminal in a private folder
-outside the repository. OpenSSL writes both PEM files to that folder.
-
-```powershell
-if ((Test-Path helix-release-private.pem) -or (Test-Path helix-release-public.pem)) {
-    throw 'A signing key file already exists in this folder.'
-}
-openssl genpkey -algorithm ED25519 -out helix-release-private.pem
-if ($LASTEXITCODE -ne 0) { throw 'Private key generation failed.' }
-openssl pkey -in helix-release-private.pem -pubout -out helix-release-public.pem
-if ($LASTEXITCODE -ne 0) { throw 'Public key generation failed.' }
-```
+For release signing key preparation, see the [internal delivery guide](https://gitlab.vaxtor.com/helix-server-core/helix-core-solution/-/wikis/06.-Delivery-and-upgrades#prepare-a-signing-key-once).
 
 ## Configure the GitHub repository
 
@@ -64,13 +44,15 @@ Tag rules protect Git refs. GitHub's separate **immutable releases** setting
 can affect whether a published pre-release can be edited. Leave it off unless
 your GitHub settings allow promotion without changing the release assets.
 
-## Publish a new version
+## Tag a new version
 
 Replace the contents of `release-notes.md` for each new tag. Put the intended
 tag in the heading, summarize what changed since the previous release, and
-include any action the operator needs to take. GitHub Releases and the Git
-tags retain the notes for earlier versions. Keep general installation and
-pilot guidance in the repository README and operator wiki.
+include any action the operator needs to take. Link to the operator guide
+in the release's own tag (for example
+`https://github.com/Vaxtor-Technologies/helix-distribution/tree/v0.0.4#operator-guides`,
+using the tag being prepared). GitHub Releases retains the notes for
+earlier versions. Keep shared procedures in the [operator guides](../README.md#operator-guides).
 
 1. Prepare `release-notes.md` for the intended version and update
    `images.json` if the image digests changed. On GitHub, check

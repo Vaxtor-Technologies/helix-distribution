@@ -11,9 +11,6 @@ sudo helix postgres prepare
 The command selects the online cluster and the VM interface address. Use
 `--postgres-port PORT` or `--bind-ip IPV4` only if automatic selection is
 ambiguous. It applies the verified SQL using the local `postgres` account.
-To supply your own passwords instead of generating them, pass
-`--postgres-passwords FILE` with a root-owned JSON file (mode `0600`)
-containing `app` and `migrator` password strings.
 
 Helix creates a local PostgreSQL CA and a server certificate for
 `postgres.helix.internal`; Compose maps that name to the VM address. The
@@ -37,6 +34,47 @@ certificates.
 Expect `PostgreSQL databases prepared: identity and platform. TLS verified.`
 The root-only `/var/lib/helix/postgres-passwords.json` records the service
 passwords and connection settings used by `sudo helix install`.
+
+### Use your own passwords
+
+On the PostgreSQL server, create a separate root-only file before running
+`prepare`. From Bash:
+
+```bash
+sudo sh -c 'umask 077; exec nano /root/helix-postgres-passwords.json'
+```
+
+In the editor, replace the placeholders with two distinct passwords and
+save the file. Use at least 16 characters for each password, using only
+letters, digits, `_` or `-`.
+
+```json
+{
+  "app": "<password for helix_app>",
+  "migrator": "<password for helix_migrator>"
+}
+```
+
+Run preparation with the protected file:
+
+```bash
+sudo helix postgres prepare --postgres-passwords /root/helix-postgres-passwords.json
+```
+
+To inspect the saved configuration, use a private administrator terminal:
+
+```bash
+sudo cat /var/lib/helix/postgres-passwords.json
+```
+
+If preparation already finished but Helix is not installed yet, change
+the role passwords in PostgreSQL first. Connect with
+`sudo -u postgres psql -X -p 5432 -d postgres`, using the same port as
+`prepare`. Run `\password helix_app` and `\password helix_migrator`,
+then `\q`. Use `sudoedit /var/lib/helix/postgres-passwords.json` to make
+the `app` and `migrator` entries match. Editing the JSON file alone does
+not change the database roles. After installation, rotate the database
+roles and the deployed services together.
 
 ## DBA-managed preparation
 
