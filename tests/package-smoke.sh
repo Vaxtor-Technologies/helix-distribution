@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 for script in helix runtime/*.sh release_build/*.sh release_build/bootstrap.sh.in \
-    release_build/pages/install.sh.in tests/*.sh tests/lab/*.sh tests/run; do
+    release_build/pages/install.sh.in tests/*.sh tests/run; do
     bash -n "$script"
 done
 

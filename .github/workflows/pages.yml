@@ -1,7 +1,8 @@
 name: Publish the installer and stable channel
 
 on:
-  workflow_call:
+  release:
+    types: [released]
 
 permissions:
   contents: read
@@ -12,6 +13,12 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.ref_protected &&
+      github.ref_type == 'tag' &&
+      vars.HELIX_RELEASE_PUBLISHER != '' &&
+      github.event.sender.login == vars.HELIX_RELEASE_PUBLISHER &&
+      !github.event.release.prerelease
     runs-on: ubuntu-latest
     permissions:
       contents: read
