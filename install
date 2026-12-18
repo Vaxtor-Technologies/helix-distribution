@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Install the administration tool for an explicit or stable Helix release.
+set -euo pipefail
+umask 077
+export LC_ALL=C
+
+die() { printf 'Helix installer: %s\n' "$*" >&2; exit 1; }
+# Read a bounded HTTPS download. Registry credentials apply only to the initial request.
+download_https() {
+    local url=$1 destination=$2 max_bytes=$3 headers_file=$4 response http redirect
+    local -a headers=()
+    local -a request=(curl -q --proto '=https' --silent --show-error --fail --connect-timeout 10
+        --max-time 180 --max-filesize "$max_bytes" --output "$destination")
+    [[ $url == https://* ]] || die 'The release source must use HTTPS.'
+    if [[ -n $headers_file ]]; then
+        [[ -f $headers_file && ! -L $headers_file && $(stat -c '%u:%a' -- "$headers_file") == 0:600 ]] ||
+            die 'The package headers file must be root-owned with mode 0600.'
+        headers=(--header "@$headers_file")
+    fi
+    response=$("${request[@]}" "${headers[@]}" --write-out $'%{http_code}\n%{redirect_url}' -- "$url") ||
+        die 'Could not download from the configured release source.'
+    http=${response%%$'\n'*}
+    if [[ $http =~ ^(301|302|303|307|308)$ ]]; then
+        redirect=${response#*$'\n'}
+        [[ $redirect == https://* ]] || die 'The release source redirected outside HTTPS.'
+        # Object-store URLs are already authorized; never forward the registry header.
+        http=$("${request[@]}" --location --proto-redir '=https' --max-redirs 3 \
+            --write-out '%{http_code}' -- "$redirect") || die 'Could not download the redirected release file.'
+    fi
+    [[ $http == 200 ]] || die "Expected HTTP 200 from the configured release source, got $http."
+    (( $(stat -c '%s' -- "$destination") <= max_bytes )) || die 'The downloaded file exceeds its size limit.'
+}
+
+channel=https://vaxtor-technologies.github.io/helix-distribution/channels/stable.json
+packages=https://github.com/Vaxtor-Technologies/helix-distribution/releases/download
+version=
+case "${1:-}" in
+    '')
+        (( $# == 0 )) || die 'Use --version MAJOR.MINOR.PATCH with an optional leading v.' ;;
+    --version)
+        (( $# == 2 )) && [[ -n $2 ]] || die 'Use --version MAJOR.MINOR.PATCH with an optional leading v.'
+        version=v${2#v} ;;
+    --help|-h)
+        printf 'Usage: sudo bash install [--version MAJOR.MINOR.PATCH (optional leading v)]\n'
+        exit ;;
+    *) die 'Use --help for the supported options.' ;;
+esac
+(( EUID == 0 )) || die 'Run the installer as root.'
+for dependency in curl jq stat; do
+    command -v "$dependency" >/dev/null || die "Missing prerequisite: $dependency"
+done
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+if [[ -z $version ]]; then
+    download_https "$channel" "$work/stable.json" 16384 ''
+    version=$(jq -er '.version | strings' "$work/stable.json") ||
+        die 'No stable release is announced. Select a published release with --version.'
+fi
+pattern='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+[[ $version =~ $pattern ]] || die 'Expected MAJOR.MINOR.PATCH with an optional leading v for --version, or a v-prefixed tag from the stable channel.'
+
+printf 'Installing the Helix tool for %s.\n' "$version"
+download_https "$packages/$version/bootstrap.sh" "$work/bootstrap.sh" 4194304 ''
+bash -- "$work/bootstrap.sh"
