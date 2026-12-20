@@ -10,8 +10,9 @@ NATS Stream Manager. Use one successful pipeline for all four Platform images.
 
 The [internal release guide](https://gitlab.vaxtor.com/helix-server-core/helix-core-solution/-/wikis/06.-Delivery-and-upgrades/01.-Release-pipeline)
 explains setup, signing, lab checks and publication.
-GitHub Actions only runs the public PR checks and deploys Pages after
-promotion by the authorized publisher.
+GitHub Actions runs the PR checks, builds and signs each tagged candidate
+once, and gives those exact files to the private GitLab lab. After the
+private install passes, GitHub publishes the same files as a prerelease.
 
 Replace the contents of `release-notes.md` for each new tag. Put the intended
 tag in the heading, summarize what changed since the previous release, and
@@ -49,9 +50,19 @@ earlier versions. Keep shared procedures in the [operator guides](../README.md#o
    git push origin "refs/tags/$version"
    ```
 
-4. Follow the candidate in the private GitLab pipeline. Do not move or
-   reuse a pushed tag for different content. Use a newer version to fix
-   a package that has already been published.
+4. Open **Actions > Build and verify a release candidate**. The private
+   install job links to its GitLab run. The prerelease appears after the
+   private installation passes. Wait for the public download and upgrade
+   checks before editing the release to clear **Set as a pre-release**.
+   The Pages job checks the successful run, the current stable baseline
+   and the published file hashes before advancing `stable.json`.
+   If verification fails before deploy, GitHub restores the prerelease
+   mark after confirming the release is unchanged and stable is still older.
+
+Do not move or reuse a pushed tag for different content. Use a newer
+version to fix a package that has already been published. An incompatible
+upgrade can leave a tested fresh-install prerelease available; it cannot
+advance the stable channel.
 
 ## Tools
 

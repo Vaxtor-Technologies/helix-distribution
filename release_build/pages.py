@@ -4,45 +4,20 @@
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import sys
 
+from candidate import VERSION, certify_promotion
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 
 
-def verify_promoted_release(repo, tag):
+def promoted_release(repo, tag):
     release = json.loads(subprocess.check_output(["gh", "api", f"repos/{repo}/releases/tags/{tag}"]))
     if release["tag_name"] != tag or release["draft"] or release["prerelease"]:
         raise ValueError(f"{tag} has not been promoted.")
-    expected = {"bootstrap.sh", f"helix-{tag}.tar.gz", "release.json", "release.json.sig",
-                "create-roles.sql", "provision-identity.sql", "provision-platform.sql"}
-    if not expected <= {asset["name"] for asset in release["assets"] if asset["state"] == "uploaded"}:
-        raise ValueError(f"{tag} is missing the published Helix assets.")
-
-
-def reject_channel_regression(channel, version):
-    # Initial deployment returns 404. Any other unexpected status fails closed.
-    response = subprocess.check_output(
-        ["curl", "-q", "--proto", "=https", "--silent", "--show-error", "--max-time", "30",
-         "--max-filesize", "16384", "--write-out", "\n%{http_code}", channel], text=True
-    )
-    body, status = response.rsplit("\n", 1)
-    if status == "404":
-        return
-    if status != "200":
-        raise ValueError(f"Cannot check the currently published stable channel (HTTP {status}).")
-    previous = json.loads(body)["version"]
-    if previous is None:
-        return
-    if not isinstance(previous, str) or not VERSION.fullmatch(previous):
-        raise ValueError("The published stable channel has an invalid version.")
-    if tuple(map(int, VERSION.fullmatch(version).groups())) < \
-            tuple(map(int, VERSION.fullmatch(previous).groups())):
-        raise ValueError(f"Cannot move the stable channel backwards from {previous}.")
+    return release
 
 
 def build():
@@ -56,14 +31,13 @@ def build():
         raise ValueError("Pages publication requires the certified protected release tag.")
     packages = f"https://github.com/{repo}/releases/download"
     channel = f"{pages_url}/channels/stable.json"
-    verify_promoted_release(repo, version)
-    reject_channel_regression(channel, version)
 
     tag_ref = f"refs/tags/{version}"
     # The workflow checks out the default branch. Read only the published
     # files from its tagged history, without executing code from the tag.
     subprocess.run(["git", "merge-base", "--is-ancestor", f"{tag_ref}^{{commit}}", "HEAD"],
                    cwd=ROOT, check=True)
+    certify_promotion(repo, version, promoted_release(repo, version), channel)
     installer = subprocess.check_output(
         ["git", "show", f"{tag_ref}:release_build/pages/install.sh.in"], cwd=ROOT, encoding="utf-8"
     )

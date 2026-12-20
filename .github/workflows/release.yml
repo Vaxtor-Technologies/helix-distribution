@@ -1,0 +1,137 @@
+name: Build and verify a release candidate
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-candidate-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and sign the candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-signing
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      attempt: ${{ steps.package.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the tag and PR evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          python3 -B release_build/candidate.py check-tag
+          python3 -B tests/pr-evidence.py verify "$GITHUB_REPOSITORY" "$DEFAULT_BRANCH"
+      - name: Sign release files and record their hashes
+        id: package
+        env:
+          HELIX_RELEASE_PRIVATE_KEY: ${{ secrets.HELIX_RELEASE_PRIVATE_KEY }}
+          HELIX_RELEASE_PUBLIC_KEY: ${{ vars.HELIX_RELEASE_PUBLIC_KEY }}
+        run: |
+          umask 077
+          keys=$(mktemp -d)
+          trap 'rm -rf -- "$keys"' EXIT
+          printf '%s\n' "${HELIX_RELEASE_PRIVATE_KEY:?Configure the signing key}" > "$keys/private.pem"
+          printf '%s\n' "${HELIX_RELEASE_PUBLIC_KEY:?Configure the verification key}" > "$keys/public.pem"
+          unset HELIX_RELEASE_PRIVATE_KEY
+          pages=https://vaxtor-technologies.github.io/helix-distribution
+          mkdir handoff
+          bash release_build/build_release.sh "$GITHUB_REF_NAME" "$keys/private.pem" "$keys/public.pem" handoff/application \
+            --packages-url "https://github.com/$GITHUB_REPOSITORY/releases/download" \
+            --channel-url "$pages/channels/stable.json"
+          python3 -B release_build/candidate.py record handoff "$pages/channels/stable.json"
+          printf 'attempt=%s\n' "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-package-${{ steps.package.outputs.attempt }}
+          path: handoff/
+          retention-days: 30
+          if-no-files-found: error
+
+  private-lab:
+    name: Install the signed package in GitLab
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release-lab
+    outputs:
+      pipeline: ${{ steps.lab.outputs.pipeline }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run the private installation
+        id: lab
+        env:
+          HELIX_GITLAB_API_TOKEN: ${{ secrets.HELIX_GITLAB_API_TOKEN }}
+          PACKAGE_ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: bash release_build/gitlab_lab.sh install
+
+  prerelease:
+    name: Publish the tested bytes as a prerelease
+    needs: [build, private-lab]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-publication
+    permissions:
+      actions: read
+      contents: write
+    concurrency: release-publication
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Publish the same build artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_ATTEMPT: ${{ needs.build.outputs.attempt }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "release-package-$PACKAGE_ATTEMPT" --dir handoff
+          python3 -B release_build/candidate.py verify handoff
+          bash release_build/publish_prerelease.sh handoff/application
+
+  public-lab:
+    name: Verify downloads and upgrade in GitLab
+    needs: [build, private-lab, prerelease]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: release-lab
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify published bytes and update from stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HELIX_GITLAB_API_TOKEN: ${{ secrets.HELIX_GITLAB_API_TOKEN }}
+          PACKAGE_ATTEMPT: ${{ needs.build.outputs.attempt }}
+          PIPELINE_ID: ${{ needs.private-lab.outputs.pipeline }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "release-package-$PACKAGE_ATTEMPT" --dir handoff
+          python3 -B release_build/candidate.py verify handoff
+          bash release_build/gitlab_lab.sh verify
+          jq --argjson pipeline "$PIPELINE_ID" --rawfile e2e browser-revision \
+            '. + {gitlab_pipeline: $pipeline, e2e_revision: ($e2e | rtrimstr("\n"))}' \
+            handoff/release-info.json > release-certification.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-certification-${{ github.run_attempt }}
+          path: release-certification.json
+          retention-days: 90
+          if-no-files-found: error
